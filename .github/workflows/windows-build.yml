@@ -22,3 +22,4 @@ jobs:
         with:
           name: BitchManager-win-x64
           path: publish/BitchManager.exe
+          retention-days: 7
