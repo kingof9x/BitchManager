@@ -1,138 +1,170 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
+using BitchManager.Models;
 
 namespace BitchManager.Protocols;
 
 public static class ArtNetPacketBuilder
 {
-    public static byte[] BuildDmxPacket(int universe, IReadOnlyList<byte> channels, byte sequence = 0)
+    public static byte[] BuildDMXPacket(ushort universe, IReadOnlyList<byte> channels, byte sequence = 0)
     {
-        var data = new List<byte>(530);
-        data.AddRange("Art-Net\0"u8.ToArray());     // header
-        data.AddRange([0x00, 0x50]);                // OpDmx 0x5000, little endian
-        data.AddRange([0x00, 0x0E]);                // protocol version 14
-        data.AddRange([sequence, 0x00]);            // sequence, physical
-        data.Add((byte)(universe & 0xFF));          // 15-bit port-address, little endian
-        data.Add((byte)((universe >> 8) & 0x7F));
-        data.AddRange([0x02, 0x00]);                // length 512, big endian
-        for (var i = 0; i < 512; i++) data.Add(i < channels.Count ? channels[i] : (byte)0);
-        return data.ToArray();
+        var d = new List<byte>(18 + 512);
+        d.AddRange(new byte[] { 0x41, 0x72, 0x74, 0x2D, 0x4E, 0x65, 0x74, 0x00 }); // "Art-Net\0"
+        d.AddRange(new byte[] { 0x00, 0x50 }); // OpDmx, little endian
+        d.AddRange(new byte[] { 0x00, 0x0E }); // ProtVer 14
+        d.Add(sequence);
+        d.Add(0x00); // physical
+        d.Add((byte)(universe & 0xFF));
+        d.Add((byte)((universe >> 8) & 0x7F));
+        d.AddRange(new byte[] { 0x02, 0x00 }); // length 512
+        for (var i = 0; i < 512; i++) d.Add(i < channels.Count ? channels[i] : (byte)0);
+        return d.ToArray();
     }
 }
 
-public static class SacnPacketBuilder
+public static class SACNPacketBuilder
 {
-    private static readonly byte[] SenderCid =
-    [
+    public static readonly byte[] SenderCID =
+    {
         0x42, 0x42, 0x4D, 0x41, 0x4E, 0x41, 0x47, 0x45,
         0x52, 0x2D, 0x53, 0x41, 0x43, 0x4E, 0x30, 0x31,
-    ];
+    };
 
-    public static byte[] BuildDmxPacket(int universe, byte priority, IReadOnlyList<byte> channels, byte sequence = 0,
+    public static byte[] BuildDMXPacket(ushort universe, IReadOnlyList<byte> channels, byte sequence = 0, byte priority = 100,
         string sourceName = "BitchManager Pro Show Control")
     {
-        var data = new List<byte>(638);
-        // Root layer
-        data.AddRange([0x00, 0x10, 0x00, 0x00]);
-        data.AddRange("ASC-E1.17\0\0\0"u8.ToArray());
-        data.AddRange([0x72, 0x6E]);
-        data.AddRange([0x00, 0x00, 0x00, 0x04]);
-        data.AddRange(SenderCid);
-        // Framing layer
-        data.AddRange([0x72, 0x58]);
-        data.AddRange([0x00, 0x00, 0x00, 0x02]);
-        var name = Encoding.UTF8.GetBytes(sourceName);
-        for (var i = 0; i < 64; i++) data.Add(i < Math.Min(63, name.Length) ? name[i] : (byte)0);
-        data.Add(priority);
-        data.AddRange([0x00, 0x00]);                // sync address
-        data.Add(sequence);
-        data.Add(0x00);                             // options
-        data.Add((byte)((universe >> 8) & 0xFF));
-        data.Add((byte)(universe & 0xFF));
-        // DMP layer
-        data.AddRange([0x72, 0x0B]);
-        data.Add(0x02);
-        data.Add(0xA1);
-        data.AddRange([0x00, 0x00]);
-        data.AddRange([0x00, 0x01]);
-        data.AddRange([0x02, 0x01]);
-        data.Add(0x00);                             // DMX start code
-        for (var i = 0; i < 512; i++) data.Add(i < channels.Count ? channels[i] : (byte)0);
-        return data.ToArray();
+        var d = new List<byte>(638);
+        d.AddRange(new byte[] { 0x00, 0x10, 0x00, 0x00 });
+        d.AddRange(new byte[] { 0x41, 0x53, 0x43, 0x2D, 0x45, 0x31, 0x2E, 0x31, 0x37, 0x00, 0x00, 0x00 });
+        d.AddRange(new byte[] { 0x72, 0x6E });
+        d.AddRange(new byte[] { 0x00, 0x00, 0x00, 0x04 });
+        d.AddRange(SenderCID);
+        d.AddRange(new byte[] { 0x72, 0x58 });
+        d.AddRange(new byte[] { 0x00, 0x00, 0x00, 0x02 });
+        var name = Encoding.UTF8.GetBytes(sourceName).Take(63).ToList();
+        while (name.Count < 64) name.Add(0);
+        d.AddRange(name);
+        d.Add(priority);
+        d.AddRange(new byte[] { 0x00, 0x00 });
+        d.Add(sequence);
+        d.Add(0x00);
+        d.Add((byte)((universe >> 8) & 0xFF));
+        d.Add((byte)(universe & 0xFF));
+        d.AddRange(new byte[] { 0x72, 0x0B, 0x02, 0xA1, 0x00, 0x00, 0x00, 0x01, 0x02, 0x01, 0x00 });
+        for (var i = 0; i < 512; i++) d.Add(i < channels.Count ? channels[i] : (byte)0);
+        return d.ToArray();
     }
 }
 
-public static class OscPacketBuilder
+public static class OSCPacketBuilder
 {
-    private static void AddPadded(List<byte> data, byte[] bytes)
+    private static void Pad(List<byte> d)
     {
-        data.AddRange(bytes);
-        data.Add(0);
-        while (data.Count % 4 != 0) data.Add(0);
+        while (d.Count % 4 != 0) d.Add(0);
     }
+
+    private static void AddString(List<byte> d, string s)
+    {
+        d.AddRange(Encoding.UTF8.GetBytes(s));
+        d.Add(0);
+        Pad(d);
+    }
+
+    public static byte[] BuildMessage(string address, OSCArgumentType argType, string argValue) =>
+        BuildMessage(address, argType.RawValue(), argValue);
 
     public static byte[] BuildMessage(string address, string argType, string argValue)
     {
-        var data = new List<byte>();
-        AddPadded(data, Encoding.UTF8.GetBytes(address));
-        Span<byte> buf = stackalloc byte[4];
+        var d = new List<byte>();
+        AddString(d, address);
         switch (argType)
         {
             case "FLOAT":
-                AddPadded(data, ",f"u8.ToArray());
+            {
+                AddString(d, ",f");
                 var f = float.TryParse(argValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var fv) ? fv : 1.0f;
-                BinaryPrimitives.WriteSingleBigEndian(buf, f);
-                data.AddRange(buf.ToArray());
+                var b = new byte[4];
+                BinaryPrimitives.WriteInt32BigEndian(b, BitConverter.SingleToInt32Bits(f));
+                d.AddRange(b);
                 break;
+            }
             case "INT":
-                AddPadded(data, ",i"u8.ToArray());
-                var n = int.TryParse(argValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iv) ? iv : 1;
-                BinaryPrimitives.WriteInt32BigEndian(buf, n);
-                data.AddRange(buf.ToArray());
+            {
+                AddString(d, ",i");
+                var i = int.TryParse(argValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iv) ? iv : 1;
+                var b = new byte[4];
+                BinaryPrimitives.WriteInt32BigEndian(b, i);
+                d.AddRange(b);
                 break;
+            }
             case "STRING":
-                AddPadded(data, ",s"u8.ToArray());
-                AddPadded(data, Encoding.UTF8.GetBytes(argValue));
+                AddString(d, ",s");
+                AddString(d, argValue);
                 break;
             case "BOOLEAN_TRUE":
-                AddPadded(data, ",T"u8.ToArray());
+                AddString(d, ",T");
                 break;
             case "BOOLEAN_FALSE":
-                AddPadded(data, ",F"u8.ToArray());
+                AddString(d, ",F");
                 break;
-            default: // NONE / bang
-                data.AddRange([0x2C, 0x00, 0x00, 0x00]);
+            default:
+                d.AddRange(new byte[] { 0x2C, 0, 0, 0 });
                 break;
         }
-        return data.ToArray();
+        return d.ToArray();
     }
-}
 
-/// <summary>Fire-and-forget UDP sender used for OSC, Art-Net and sACN.</summary>
-public static class Udp
-{
-    public static async Task<string?> SendAsync(string host, int port, byte[] payload)
+    /// <summary>Minimal OSC decoder for inbound packets: address plus a readable argument list.</summary>
+    public static (string Address, string Args)? Parse(byte[] data)
     {
         try
         {
-            using var client = new UdpClient();
-            if (IPAddress.TryParse(host, out var ip))
+            var pos = 0;
+            string ReadStr()
             {
-                if (ip.Equals(IPAddress.Broadcast) || host.EndsWith(".255")) client.EnableBroadcast = true;
-                await client.SendAsync(payload, payload.Length, new IPEndPoint(ip, port)).ConfigureAwait(false);
+                var start = pos;
+                while (pos < data.Length && data[pos] != 0) pos++;
+                var s = Encoding.UTF8.GetString(data, start, pos - start);
+                pos++;
+                while (pos % 4 != 0) pos++;
+                return s;
             }
-            else
+            var addr = ReadStr();
+            if (!addr.StartsWith('/')) return null;
+            if (pos >= data.Length) return (addr, "");
+            var tags = ReadStr();
+            var args = new List<string>();
+            foreach (var t in tags.TrimStart(','))
             {
-                await client.SendAsync(payload, payload.Length, host, port).ConfigureAwait(false);
+                switch (t)
+                {
+                    case 'f':
+                        args.Add(BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(pos, 4))).ToString("0.###", CultureInfo.InvariantCulture));
+                        pos += 4;
+                        break;
+                    case 'i':
+                        args.Add(BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(pos, 4)).ToString(CultureInfo.InvariantCulture));
+                        pos += 4;
+                        break;
+                    case 's':
+                        args.Add($"\"{ReadStr()}\"");
+                        break;
+                    case 'T': args.Add("TRUE"); break;
+                    case 'F': args.Add("FALSE"); break;
+                    default: args.Add(t.ToString()); break;
+                }
             }
+            return (addr, string.Join(" ", args));
+        }
+        catch
+        {
             return null;
         }
-        catch (Exception ex)
-        {
-            return ex.Message;
-        }
     }
+}
+
+public static class Hex
+{
+    public static string Dump(IEnumerable<byte> bytes) => string.Join(" ", bytes.Select(b => b.ToString("X2")));
 }
