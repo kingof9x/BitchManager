@@ -16,7 +16,9 @@ public sealed partial class BitchBoyEngine
     [ObservableProperty] private List<MIDIOutputTarget> _availableOutputTargets = new();
     [ObservableProperty] private HashSet<string> _selectedOutputNames = new();
     [ObservableProperty] private List<string> _availableInputSources = new();
-    [ObservableProperty] private string _selectedMIDIInputDevice = "ALL";
+    // Windows: WinMM ports are single-client, so by default only the BitchBoy (and the loopMIDI virtual in) are opened,
+    // leaving every other device free for DAWs. The Mac default is "ALL".
+    [ObservableProperty] private string _selectedMIDIInputDevice = "AUTO";
     [ObservableProperty] private int _selectedMIDIInputChannel;
     /// <summary>Windows-only: whether the loopMIDI ports for the virtual bus exist.</summary>
     [ObservableProperty] private bool _virtualOutPortFound;
@@ -370,7 +372,8 @@ public sealed partial class BitchBoyEngine
         if (!failed.SequenceEqual(BusyInputs)) BusyInputs = failed;
         if (!AvailableInputSources.SequenceEqual(discovered)) AvailableInputSources = discovered;
 
-        var vOut = outputs.Any(MidiService.IsVirtualOut);
+        _virtualOutName = outputs.FirstOrDefault(MidiService.IsVirtualOut);
+        var vOut = _virtualOutName != null;
         var vIn = inputs.Any(MidiService.IsVirtualIn);
         if (VirtualOutPortFound != vOut) VirtualOutPortFound = vOut;
         if (VirtualInPortFound != vIn) VirtualInPortFound = vIn;
@@ -386,12 +389,9 @@ public sealed partial class BitchBoyEngine
         }
         var prevEmpty = AvailableOutputTargets.Count == 0;
         if (!AvailableOutputTargets.SequenceEqual(targets)) AvailableOutputTargets = targets;
-        if (SelectedOutputNames.Count == 0 || prevEmpty)
-        {
-            var set = new HashSet<string>(SelectedOutputNames);
-            foreach (var t in targets.Where(t => !t.IsHardwareBitchBoy)) set.Add(t.Name);
-            if (!set.SetEquals(SelectedOutputNames)) SelectedOutputNames = set;
-        }
+        // The Mac auto-selects every external output as a router target. On Windows that would open (and lock)
+        // every MIDI device a DAW might need, so router targets are only the ones the user ticks in the MIDI Router.
+        _ = prevEmpty;
 
         var keep = new HashSet<string>(outputs);
         _midi.SyncOutputs(keep);
@@ -426,10 +426,12 @@ public sealed partial class BitchBoyEngine
         if (_bitchBoyOutput != null) _midi.Send(_bitchBoyOutput, data);
     }
 
+    /// <summary>The loopMIDI "BitchBoy Virtual Out" port found by the last scan (cached so routing doesn't re-enumerate WinMM per message).</summary>
+    private string? _virtualOutName;
+
     private void SendToVirtualOut(byte[] data)
     {
-        foreach (var o in MidiService.OutputNames().Where(MidiService.IsVirtualOut).Take(1))
-            _midi.Send(o, data);
+        if (_virtualOutName != null) _midi.Send(_virtualOutName, data);
     }
 
     private void SendToOutput(string name, byte[] data) => _midi.Send(name, data);

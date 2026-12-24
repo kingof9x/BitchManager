@@ -93,6 +93,15 @@ public static class AppTheme
     </Setter>
   </Style>
 
+  <!-- Menus style their separators through MenuItem.SeparatorStyleKey, not the implicit Separator style. -->
+  <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator"><Border Height="1" Margin="8,4" Background="#1FFFFFFF"/></ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style TargetType="MenuItem">
     <Setter Property="Foreground" Value="#F0FFFFFF"/>
     <Setter Property="OverridesDefaultStyle" Value="True"/>

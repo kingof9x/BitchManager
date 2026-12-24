@@ -986,8 +986,17 @@ public sealed class TutorialOverlay : Grid
         if (e.PropertyName is nameof(BitchBoyEngine.ProtocolEvents)) return;
         if (e.PropertyName is nameof(BitchBoyEngine.CurrentTheme) or nameof(BitchBoyEngine.ActiveCustomTheme))
             RebuildCard(force: true);
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, Tick);
+        // Coalesce: engine properties can change hundreds of times a second under MIDI traffic.
+        if (_tickQueued) return;
+        _tickQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _tickQueued = false;
+            Tick();
+        });
     }
+
+    private bool _tickQueued;
 
     // ----- Monitoring (Swift TutorialTaskMonitor + onChange handlers) -----------------------------
 

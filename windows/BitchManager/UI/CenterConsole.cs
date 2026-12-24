@@ -279,9 +279,17 @@ public sealed class MascotView : Grid
             bubbleText.Text = e.MascotSpeech.DisplayTitle();
         }
         Sync();
-        e.PropertyChanged += (_, a) =>
+        void OnChanged(object? _, System.ComponentModel.PropertyChangedEventArgs a)
         {
             if (a.PropertyName is nameof(BitchBoyEngine.MascotScale) or nameof(BitchBoyEngine.MascotSpeechVisible) or nameof(BitchBoyEngine.MascotSpeech)) Sync();
+        }
+        // Subscribe only while shown, so a rebuilt centre deck (theme change) is not kept alive by the engine.
+        Loaded += (_, _) =>
+        {
+            e.PropertyChanged -= OnChanged;
+            e.PropertyChanged += OnChanged;
+            Sync();
         };
+        Unloaded += (_, _) => e.PropertyChanged -= OnChanged;
     }
 }

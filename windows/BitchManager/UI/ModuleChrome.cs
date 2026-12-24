@@ -12,6 +12,28 @@ public static class ModuleChrome
 {
     private const string DragFormat = "BitchManager.Module";
 
+    /// <summary>
+    /// The card the current drag last entered. WPF raises DragEnter again for every child element the pointer crosses
+    /// (and for the rebuilt cards after each live reorder), while SwiftUI's dropEntered fires once per card; without
+    /// this, repeated ReorderModuleLive calls on the same target swap the two modules back and forth.
+    /// </summary>
+    private static StudioModuleID? _lastDragTarget;
+
+    private static void RunModuleDrag(BitchBoyEngine e, DependencyObject source, StudioModuleID m)
+    {
+        e.DraggingModule = m;
+        _lastDragTarget = null;
+        try
+        {
+            DragDrop.DoDragDrop(source, new DataObject(DragFormat, m.RawValue()), DragDropEffects.Move);
+        }
+        finally
+        {
+            _lastDragTarget = null;
+            e.CommitModuleDrag();
+        }
+    }
+
     public static FrameworkElement HeaderControls(ModuleContext ctx)
     {
         var e = ctx.Engine;
@@ -27,9 +49,7 @@ public static class ModuleChrome
             handle.MouseMove += (_, ev) =>
             {
                 if (ev.LeftButton != MouseButtonState.Pressed) return;
-                e.DraggingModule = m;
-                DragDrop.DoDragDrop(handle, new DataObject(DragFormat, m.RawValue()), DragDropEffects.Move);
-                e.CommitModuleDrag();
+                RunModuleDrag(e, handle, m);
             };
             row.Children.Add(handle);
         }
@@ -166,7 +186,11 @@ public static class ModuleChrome
         root.AllowDrop = true;
         root.DragEnter += (_, ev) =>
         {
-            if (e.DraggingModule is { } dragged) e.ReorderModuleLive(dragged, mod);
+            if (e.DraggingModule is { } dragged && _lastDragTarget != mod)
+            {
+                _lastDragTarget = mod;
+                e.ReorderModuleLive(dragged, mod);
+            }
             ev.Effects = DragDropEffects.Move;
             ev.Handled = true;
         };
@@ -190,9 +214,7 @@ public static class ModuleChrome
                 var p = ev.GetPosition(root);
                 if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
                 down = null;
-                e.DraggingModule = mod;
-                DragDrop.DoDragDrop(root, new DataObject(DragFormat, mod.RawValue()), DragDropEffects.Move);
-                e.CommitModuleDrag();
+                RunModuleDrag(e, root, mod);
             };
             root.PreviewMouseLeftButtonUp += (_, _) => down = null;
         }
@@ -255,17 +277,20 @@ public static class ModuleChrome
         {
             if (!dragging) return;
             var scale = e.LastComputedFitScale > 0 ? e.LastComputedFitScale : 1;
-            var h = Math.Clamp(startH + (ev.GetPosition(null).Y - startY) / scale, 160, 650);
+            var h = Math.Round(Math.Clamp(startH + (ev.GetPosition(null).Y - startY) / scale, 160, 650));
             card.Height = h;
             heightLabel.Text = $"{(int)h} px";
         };
-        bar.MouseLeftButtonUp += (_, _) =>
+        void EndResize()
         {
             if (!dragging) return;
             dragging = false;
             bar.ReleaseMouseCapture();
             e.SetModuleHeight(mod, card.Height, true);
-        };
+        }
+        bar.MouseLeftButtonUp += (_, _) => EndResize();
+        // Capture can be taken away mid-drag (Alt+Tab, another window); commit instead of resizing on plain hover later.
+        bar.LostMouseCapture += (_, _) => EndResize();
         return bar;
     }
 

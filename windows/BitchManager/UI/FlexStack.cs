@@ -44,7 +44,9 @@ public class FlexStack : Panel
         var leftover = double.IsInfinity(mainAvail) ? 0 : Math.Max(0, mainAvail - main);
         foreach (var c in visible.Where(c => GetFlex(c) > 0))
         {
-            var share = flexTotal > 0 ? leftover * GetFlex(c) / flexTotal : 0;
+            // Unconstrained (e.g. inside another stack's main axis or a Viewbox): flexible children take their natural
+            // size like SwiftUI's ideal size, instead of being measured at 0 and collapsing.
+            var share = double.IsInfinity(mainAvail) ? double.PositiveInfinity : flexTotal > 0 ? leftover * GetFlex(c) / flexTotal : 0;
             c.Measure(H ? new Size(share, crossAvail) : new Size(crossAvail, share));
             main += H ? c.DesiredSize.Width : c.DesiredSize.Height;
             cross = Math.Max(cross, H ? c.DesiredSize.Height : c.DesiredSize.Width);

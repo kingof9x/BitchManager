@@ -172,7 +172,7 @@ public sealed partial class MainWindow
         var zone3 = Row(6, zoom, theme, popout, pin, tutorial, creator);
 
         var bar = Row(8, zone1, Ui.Spacer(4), zone2, Ui.Spacer(4), zone3);
-        bar.MinWidth = Math.Max(0, (_root.ActualWidth > 0 ? _root.ActualWidth : Width) - 32);
+        // MinWidth (window width - 32, Swift .frame(minWidth: width)) is set on the host in ApplyLayout so it follows resizes.
         bar.Height = ToolbarHeight;
         return bar;
     }

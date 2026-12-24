@@ -126,6 +126,7 @@ public sealed partial class BitchBoyEngine
         if (EditingCustomFX.Frames.Count == 0) EditingCustomFX.Frames.Add(CustomLightEffect.EmptyFrame());
         var idx = SafeFrameIndex;
         EditingFrameIndex = idx;
+        if (keyIndex >= EditingCustomFX.Frames[idx].Length) return;
         var current = EditingCustomFX.Frames[idx][keyIndex];
         var newVel = current == velocity && velocity > 0 ? (byte)0 : velocity;
         EditingCustomFX.Frames[idx][keyIndex] = newVel;
@@ -195,7 +196,7 @@ public sealed partial class BitchBoyEngine
         {
             var p = BitchBoyKeyMap.KeyPositions[k];
             var src = KeyAt((p.Col - dx + 11) % 11, (p.Row - dy + 5) % 5);
-            if (src >= 0) f[k] = old[src];
+            if (src >= 0 && src < old.Length) f[k] = old[src];
         }
         ReplaceFrame(f);
         Play(SoundEffect.KnobTick);
@@ -218,7 +219,7 @@ public sealed partial class BitchBoyEngine
             var p = BitchBoyKeyMap.KeyPositions[k];
             var mc = p.Col < 8 ? 7 - p.Col : 18 - p.Col;
             var src = KeyAt(mc, p.Row);
-            if (src >= 0) f[k] = old[src];
+            if (src >= 0 && src < old.Length && k < f.Length) f[k] = old[src];
         }
         ReplaceFrame(f);
     }
@@ -321,7 +322,8 @@ public sealed partial class BitchBoyEngine
         StopFXTimer();
         CurrentFXMode = LEDFXMode.StaticFX;
         VuMeterLEDsEnabled = false;
-        EditingCustomFX = fx;
+        // Swift structs copy on assignment: play a copy so editing never mutates a library entry in place.
+        EditingCustomFX = ReferenceEquals(fx, EditingCustomFX) ? fx : fx.Clone();
         IsPlayingCustomFX = true;
         ActiveCustomFXName = fx.Name;
         _customFXStep = 0;

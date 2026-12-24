@@ -118,7 +118,9 @@ public sealed partial class BitchBoyEngine
     {
         try
         {
-            var bindIp = IPAddress.TryParse(host, out var ip) ? ip : IPAddress.Any;
+            // The Mac NWListener listens on every interface whatever host is shown; binding to a specific IP here would
+            // fail at startup once that adapter's address changes (DHCP, unplugged Ethernet).
+            var bindIp = IPAddress.Any;
             var client = new UdpClient(AddressFamily.InterNetwork);
             client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             client.Client.Bind(new IPEndPoint(bindIp, port));

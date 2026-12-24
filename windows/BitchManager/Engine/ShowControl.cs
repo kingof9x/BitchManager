@@ -180,7 +180,7 @@ public sealed partial class BitchBoyEngine
                 switch (item.OscArgType)
                 {
                     case "INT":
-                        SendCustomOSC(host, port, addr, "INT", ((int)Math.Round(scaled)).ToString(CultureInfo.InvariantCulture));
+                        SendCustomOSC(host, port, addr, "INT", ((int)Math.Round(scaled, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture));
                         break;
                     case "NONE":
                         SendCustomOSC(host, port, addr, "NONE", "");

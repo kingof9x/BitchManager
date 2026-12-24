@@ -113,7 +113,7 @@ public static class ReactiveKeyFXModule
         var slider = Ui.Slider(e.ReactiveFXSpeed, 0.4, 3.0, v => e.ReactiveFXSpeed = v, ActiveColor(ctx), 0.1);
         slider.MinWidth = 0;
         slider.Width = 50 * s;
-        var value = Ui.TB($"{e.ReactiveFXSpeed:0.0}x", 13 * s, ActiveColor(ctx));
+        var value = Ui.TB(e.ReactiveFXSpeed.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "x", 13 * s, ActiveColor(ctx));
         // MiniSlider bakes its tint in, so a colour change swaps the slider; speed changes only move the thumb.
         var sliderHost = new ContentControl { Content = slider, Focusable = false, VerticalAlignment = VerticalAlignment.Center };
         var tint = ActiveColor(ctx);
@@ -132,7 +132,7 @@ public static class ReactiveKeyFXModule
             {
                 slider.Value = e.ReactiveFXSpeed;
             }
-            value.Text = $"{e.ReactiveFXSpeed:0.0}x";
+            value.Text = e.ReactiveFXSpeed.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "x";
             value.Foreground = c.Brush();
         }, nameof(BitchBoyEngine.ReactiveFXSpeed), nameof(BitchBoyEngine.ReactiveFXRainbowColor), nameof(BitchBoyEngine.ReactiveFXColorVelocity));
 

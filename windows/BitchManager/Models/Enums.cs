@@ -303,8 +303,8 @@ public static class MIDIVelocityCurveExt
         return c switch
         {
             MIDIVelocityCurve.Linear => v,
-            MIDIVelocityCurve.Soft => (byte)Math.Clamp((int)Math.Round(Math.Pow(norm, 1.65) * 127.0), 0, 255),
-            MIDIVelocityCurve.Hard => (byte)Math.Clamp((int)Math.Round(Math.Pow(norm, 0.55) * 127.0), 0, 255),
+            MIDIVelocityCurve.Soft => (byte)Math.Clamp((int)Math.Round(Math.Pow(norm, 1.65) * 127.0, MidpointRounding.AwayFromZero), 0, 255),
+            MIDIVelocityCurve.Hard => (byte)Math.Clamp((int)Math.Round(Math.Pow(norm, 0.55) * 127.0, MidpointRounding.AwayFromZero), 0, 255),
             _ => 127,
         };
     }

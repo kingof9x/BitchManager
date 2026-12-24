@@ -134,10 +134,17 @@ public static class MappingEditorSheet
             return root;
         }
 
-        var content = Ui.Reactive(e, Body, nameof(BitchBoyEngine.ControlsVersion), nameof(BitchBoyEngine.Controls),
+        var content = Ui.Reactive(e, Body, nameof(BitchBoyEngine.Controls),
             nameof(BitchBoyEngine.CurrentTheme), nameof(BitchBoyEngine.ActiveCustomTheme), nameof(BitchBoyEngine.QwertyKeybindsEnabled),
             nameof(BitchBoyEngine.MidiToOSCMappingActive), nameof(BitchBoyEngine.CustomOSCHost));
+        // Only edits of this control rebuild the form (not every fader move elsewhere, which would close open pickers).
+        Action<int> onControl = i =>
+        {
+            if (i < 0 || i == index) content.Schedule();
+        };
+        e.ControlChanged += onControl;
         win = SheetWindow.Create(owner, content, 520, 620);
+        win.Closed += (_, _) => e.ControlChanged -= onControl;
         win.Title = "Edit Mapping & Assignment";
         win.KeyDown += (_, ev) =>
         {

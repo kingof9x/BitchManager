@@ -207,7 +207,8 @@ public sealed partial class BitchBoyEngine
         UpdateStatusMessage = $"Connecting to GitHub & downloading {asset.Name}...";
         var tempBase = Path.Combine(Path.GetTempPath(), $"BitchManager_Update_{Guid.NewGuid()}");
         Directory.CreateDirectory(tempBase);
-        var dest = Path.Combine(tempBase, asset.Name);
+        var assetFile = Path.GetFileName(asset.Name);
+        var dest = Path.Combine(tempBase, string.IsNullOrWhiteSpace(assetFile) ? "BitchManager_update.bin" : assetFile);
         _downloadCts = new CancellationTokenSource();
         try
         {
@@ -257,6 +258,9 @@ public sealed partial class BitchBoyEngine
             catch { }
         }
         var currentExe = Environment.ProcessPath;
+        // Never swap a host that isn't this app's own exe (e.g. dotnet.exe when run as "dotnet BitchManager.dll").
+        if (currentExe != null && !Path.GetFileName(currentExe).StartsWith("BitchManager", StringComparison.OrdinalIgnoreCase))
+            currentExe = null;
         if (newExe == null || currentExe == null)
         {
             IsDownloadingUpdate = false;
@@ -269,15 +273,44 @@ public sealed partial class BitchBoyEngine
         UpdateStatusMessage = "Installing update & relaunching BitchManager...";
         var pid = Environment.ProcessId;
         var script = Path.Combine(tempBase, "bitchmanager_update.cmd");
-        File.WriteAllText(script,
-            "@echo off\r\n" +
-            ":wait\r\n" +
-            $"tasklist /FI \"PID eq {pid}\" | find \"{pid}\" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n" +
-            $"copy /Y \"{newExe}\" \"{currentExe}\" >nul\r\n" +
-            $"start \"\" \"{currentExe}\"\r\n" +
-            "timeout /t 2 /nobreak >nul\r\n" +
-            $"rmdir /S /Q \"{tempBase}\"\r\n");
-        Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"") { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
+        // Paths reach the script through environment variables, not its text: cmd reads .cmd files in the
+        // OEM code page (non-ASCII user folders would break) and would expand any % in a literal path.
+        try
+        {
+            File.WriteAllText(script,
+                "@echo off\r\n" +
+                ":wait\r\n" +
+                "tasklist /FI \"PID eq %BM_PID%\" | find \"%BM_PID%\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n" +
+                "set BM_TRIES=0\r\n" +
+                ":copy\r\n" +
+                "copy /Y \"%BM_NEW%\" \"%BM_TARGET%\" >nul && goto launch\r\n" +
+                "set /a BM_TRIES+=1\r\n" +
+                "if %BM_TRIES% LSS 10 (ping -n 2 127.0.0.1 >nul & goto copy)\r\n" +
+                ":launch\r\n" +
+                "start \"\" \"%BM_TARGET%\"\r\n" +
+                "ping -n 3 127.0.0.1 >nul\r\n" +
+                "rmdir /S /Q \"%BM_TEMP%\"\r\n",
+                System.Text.Encoding.ASCII);
+            var psi = new ProcessStartInfo("cmd.exe", $"/c \"\"{script}\"\"")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = Path.GetTempPath(),
+            };
+            psi.Environment["BM_PID"] = pid.ToString();
+            psi.Environment["BM_NEW"] = newExe;
+            psi.Environment["BM_TARGET"] = currentExe;
+            psi.Environment["BM_TEMP"] = tempBase;
+            Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            IsDownloadingUpdate = false;
+            UpdateStatusMessage = "";
+            UpdateError = $"Could not start the updater: {ex.Message}";
+            return;
+        }
         After(300, () => System.Windows.Application.Current.Shutdown());
     }
 }

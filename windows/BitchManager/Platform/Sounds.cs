@@ -222,8 +222,9 @@ public sealed class CustomSoundBank
         string stored;
         try
         {
-            if (File.Exists(dest)) File.Delete(dest);
-            File.Copy(sourcePath, dest);
+            // Re-picking the already-stored copy must not delete it before copying it onto itself.
+            if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                File.Copy(sourcePath, dest, overwrite: true);
             stored = dest;
         }
         catch

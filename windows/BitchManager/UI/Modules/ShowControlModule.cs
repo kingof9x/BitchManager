@@ -596,7 +596,7 @@ public static class ShowControlModule
     private static FrameworkElement FeedbackContent(ModuleContext ctx)
     {
         var e = ctx.Engine;
-        return ctx.Reactive(() =>
+        var host = ctx.Reactive(() =>
         {
             var local = Panel(Checkbox(e.HardwareFeedbackEnabled, v => e.HardwareFeedbackEnabled = v,
                 TwoLines("Local Hardware LED Feedback", Colors.White,
@@ -622,7 +622,19 @@ public static class ShowControlModule
                 Ui.TB("Customizable Hardware MIDI Feedback:", 13, ctx.HeaderText),
                 local, echo, selected, modeRow));
         }, nameof(BitchBoyEngine.HardwareFeedbackEnabled), nameof(BitchBoyEngine.InboundMIDIEchoEnabled), nameof(BitchBoyEngine.SelectedIndex),
-           nameof(BitchBoyEngine.SelectedIndices), nameof(BitchBoyEngine.ControlsVersion));
+           nameof(BitchBoyEngine.SelectedIndices), nameof(BitchBoyEngine.Controls));
+        // Only the selected control is shown: rebuild on its edits, not on every fader move (which would close the open picker).
+        Action<int> onControl = i =>
+        {
+            if (i < 0 || i == e.SelectedIndex) host.Schedule();
+        };
+        host.Loaded += (_, _) =>
+        {
+            e.ControlChanged -= onControl;
+            e.ControlChanged += onControl;
+        };
+        host.Unloaded += (_, _) => e.ControlChanged -= onControl;
+        return host;
     }
 }
 

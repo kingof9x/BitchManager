@@ -306,11 +306,11 @@ public static class CustomFXModule
                     e.NotifyEditingCustomFX();
                 }, 13).Align(HorizontalAlignment.Left);
 
-                var freqVal = Lbl($"{fx.WaveFrequency:0.0}x", ctx.Accent);
+                var freqVal = Lbl(fx.WaveFrequency.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "x", ctx.Accent);
                 var freqRow = Ui.H(8, Lbl("Density:"), Ui.Slider(fx.WaveFrequency, 0.3, 3.0, v =>
                 {
                     e.EditingCustomFX.WaveFrequency = v;
-                    freqVal.Text = $"{v:0.0}x";
+                    freqVal.Text = v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "x";
                 }, ctx.Accent, 0.1).Flex(), freqVal);
 
                 var fpsVal = Lbl($"{(int)fx.Fps}", ctx.Accent);

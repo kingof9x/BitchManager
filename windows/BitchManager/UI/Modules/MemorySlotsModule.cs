@@ -61,7 +61,9 @@ public static class MemorySlotsModule
         Grid.SetRow(bankBar, 1);
         grid.Children.Add(bankBar);
 
-        var slotGrid = ctx.Reactive(() => SlotGrid(ctx, s),
+        // ControlsVersion changes ~20-60×/s under MIDI traffic; only rebuild the pads when what they show changes,
+        // so a click on a pad isn't lost to a rebuild between mouse down and up.
+        var slotGrid = StudioFx.Keyed(ctx, () => SlotGridKey(ctx), () => SlotGrid(ctx, s),
                 nameof(BitchBoyEngine.Slots), nameof(BitchBoyEngine.ActiveSlot), nameof(BitchBoyEngine.ControlsVersion))
             .Also(st, nameof(UiState.ActiveMemoryBank));
         var customizer = ctx.Reactive(() => Customizer(ctx), nameof(BitchBoyEngine.Slots), nameof(BitchBoyEngine.ActiveSlot))
@@ -121,13 +123,34 @@ public static class MemorySlotsModule
         return row;
     }
 
+    private static (int lo, int hi) BankRange(BitchBoyEngine e)
+    {
+        var n = e.Slots.Count;
+        return UiState.Shared.ActiveMemoryBank == 0 ? (0, Math.Min(4, n)) : (Math.Min(4, n), Math.Min(8, n));
+    }
+
+    private static string SlotGridKey(ModuleContext ctx)
+    {
+        var e = ctx.Engine;
+        var (lo, hi) = BankRange(e);
+        var sb = new System.Text.StringBuilder();
+        sb.Append(UiState.Shared.ActiveMemoryBank).Append('|').Append(ctx.IsExpanded).Append('|').Append(ctx.Scale).Append('|').Append(e.ActiveSlot);
+        for (var idx = lo; idx < hi; idx++)
+        {
+            var slot = e.Slots[idx];
+            var source = e.ActiveSlot == idx ? e.Controls : slot.Controls;
+            sb.Append('|').Append(slot.Name).Append('/').Append(slot.IconName).Append('/').Append(slot.AccentVelocity)
+              .Append('/').Append(source.Take(49).Count(c => c.IdleVelocity > 0))
+              .Append('/').Append(source.Count(c => c.ActionType != ActionType.Passthrough));
+        }
+        return sb.ToString();
+    }
+
     private static UIElement SlotGrid(ModuleContext ctx, double s)
     {
         var e = ctx.Engine;
         var isExp = ctx.IsExpanded;
-        var n = e.Slots.Count;
-        var lo = UiState.Shared.ActiveMemoryBank == 0 ? 0 : Math.Min(4, n);
-        var hi = UiState.Shared.ActiveMemoryBank == 0 ? Math.Min(4, n) : Math.Min(8, n);
+        var (lo, hi) = BankRange(e);
         var items = new List<UIElement>();
         for (var idx = lo; idx < hi; idx++)
         {

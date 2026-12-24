@@ -23,8 +23,25 @@ public static class Program
             catch { }
             e.Handled = true;
         };
-        var engine = new BitchBoyEngine(app.Dispatcher);
-        var window = new MainWindow(engine);
+        BitchBoyEngine engine;
+        MainWindow window;
+        try
+        {
+            engine = new BitchBoyEngine(app.Dispatcher);
+            window = new MainWindow(engine);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BitchManager");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "crash.log"), $"[{DateTime.Now:O}] STARTUP {ex}\n\n");
+            }
+            catch { }
+            MessageBox.Show($"BitchManager could not start:\n\n{ex.Message}\n\nDetails were saved to %APPDATA%\\BitchManager\\crash.log", "BitchManager");
+            return;
+        }
         app.Exit += (_, _) => engine.Shutdown();
         app.Run(window);
     }

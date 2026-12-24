@@ -415,6 +415,12 @@ public static class FrameTicker
 {
     private static readonly List<Action> Subscribers = new();
     private static bool _hooked;
+    private static readonly Stopwatch Clock = Stopwatch.StartNew();
+    private static double _lastFrame;
+    // WPF stops raising Rendering while the window is minimised or fully covered. Without frames the reactive
+    // pulses never age out, so hardware LEDs stay lit and note-off restores are held back. This timer keeps
+    // the animation (and the hardware LEDs) running whenever Rendering has stalled.
+    private static System.Windows.Threading.DispatcherTimer? _fallback;
 
     public static void Subscribe(Action a)
     {
@@ -422,6 +428,8 @@ public static class FrameTicker
         if (!_hooked)
         {
             CompositionTarget.Rendering += OnRender;
+            _fallback ??= CreateFallback();
+            _fallback.Start();
             _hooked = true;
         }
     }
@@ -432,12 +440,29 @@ public static class FrameTicker
         if (Subscribers.Count == 0 && _hooked)
         {
             CompositionTarget.Rendering -= OnRender;
+            _fallback?.Stop();
             _hooked = false;
         }
     }
 
-    private static void OnRender(object? sender, EventArgs e)
+    private static System.Windows.Threading.DispatcherTimer CreateFallback()
     {
+        var t = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(16),
+        };
+        t.Tick += (_, _) =>
+        {
+            if (Clock.Elapsed.TotalSeconds - _lastFrame >= 0.03) Tick();
+        };
+        return t;
+    }
+
+    private static void OnRender(object? sender, EventArgs e) => Tick();
+
+    private static void Tick()
+    {
+        _lastFrame = Clock.Elapsed.TotalSeconds;
         foreach (var a in Subscribers.ToArray()) a();
     }
 }

@@ -97,17 +97,24 @@ public static class Prefs
 
     public static void Flush()
     {
-        string text;
-        lock (Lock) text = _store.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-        try
+        // The debounce timer (thread pool) and Shutdown can flush at the same moment; serialise the writes so the
+        // shared .tmp file isn't clobbered and an older snapshot can't land after a newer one.
+        lock (FileLock)
         {
-            Directory.CreateDirectory(AppDir);
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, text);
-            File.Move(tmp, FilePath, true);
+            string text;
+            lock (Lock) text = _store.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            try
+            {
+                Directory.CreateDirectory(AppDir);
+                var tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, text);
+                File.Move(tmp, FilePath, true);
+            }
+            catch { }
         }
-        catch { }
     }
+
+    private static readonly object FileLock = new();
 
     /// <summary>Removes every saved setting (used by "Reset all settings").</summary>
     public static void Clear()

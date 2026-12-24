@@ -23,6 +23,24 @@ public sealed partial class BitchBoyEngine
         t.Start();
     }
 
+    /// <summary>
+    /// Timer for the FPS-scaled shows. A DispatcherTimer can't tick faster than the ~15.6 ms Windows timer
+    /// resolution (Swift's 120 Hz timers can), so the tick gets how many nominal intervals really elapsed
+    /// and the show advances its phase by that much, keeping its on-screen speed the same as the Mac.
+    /// </summary>
+    private void StartScaledFXTimer(double intervalSeconds, Action<double> tick)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var last = 0.0;
+        StartFXTimer(intervalSeconds, () =>
+        {
+            var now = clock.Elapsed.TotalSeconds;
+            var steps = Math.Clamp((now - last) / intervalSeconds, 0.0, 8.0);
+            last = now;
+            tick(steps);
+        });
+    }
+
     private void Frame(Func<int, byte> velocityFor)
     {
         var updates = new (int, byte)[49];
@@ -163,9 +181,9 @@ public sealed partial class BitchBoyEngine
     {
         var phase = 0.0;
         var (interval, scale) = HighRate(0.04 / Speed, 25.0);
-        StartFXTimer(interval, () =>
+        StartScaledFXTimer(interval, steps =>
         {
-            phase += 0.12 * scale;
+            phase += 0.12 * scale * steps;
             var norm = (Math.Sin(phase) + 1.0) * 0.5;
             var vel = (byte)(norm * 115.0 + 12.0);
             Frame(_ => vel);
@@ -218,9 +236,9 @@ public sealed partial class BitchBoyEngine
         var phase = 0.0;
         var (interval, scale) = HighRate(0.05 / Speed, 20.0);
         byte[] pal = { 0, 41, 33, 78, 3 };
-        StartFXTimer(interval, () =>
+        StartScaledFXTimer(interval, steps =>
         {
-            phase += 0.25 * scale;
+            phase += 0.25 * scale * steps;
             Frame(k =>
             {
                 var (col, row) = BitchBoyKeyMap.KeyPositions[k];
@@ -271,9 +289,9 @@ public sealed partial class BitchBoyEngine
         var t = 0.0;
         var (interval, scale) = HighRate(0.06 / Speed, 16.0);
         byte[] pal = { 41, 67, 57, 78, 33, 87, 74, 61, 72 };
-        StartFXTimer(interval, () =>
+        StartScaledFXTimer(interval, steps =>
         {
-            t += 0.16 * scale;
+            t += 0.16 * scale * steps;
             Frame(k =>
             {
                 var (c, r) = BitchBoyKeyMap.KeyPositions[k];
@@ -288,9 +306,9 @@ public sealed partial class BitchBoyEngine
         var angle = 0.0;
         var (interval, scale) = HighRate(0.06 / Speed, 16.0);
         byte[] pal = { 0, 41, 67, 78, 33, 3 };
-        StartFXTimer(interval, () =>
+        StartScaledFXTimer(interval, steps =>
         {
-            angle += 0.32 * scale;
+            angle += 0.32 * scale * steps;
             Frame(k =>
             {
                 var dx = BitchBoyKeyMap.KeyPositions[k].Col - 4.0;

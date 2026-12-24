@@ -33,6 +33,8 @@ public abstract class HardwareControlView : FrameworkElement
 
     protected virtual void Attach()
     {
+        // Loaded can fire again without Unloaded when an element is re-parented; never subscribe twice.
+        Detach();
         Engine.ControlChanged += OnControlChanged;
         Engine.PropertyChanged += OnEnginePropertyChanged;
         InvalidateVisual();
@@ -105,6 +107,7 @@ public sealed class KeyCapView : HardwareControlView
     protected override void Attach()
     {
         base.Attach();
+        _cell.PropertyChanged -= OnCell;
         _cell.PropertyChanged += OnCell;
     }
 
@@ -119,6 +122,7 @@ public sealed class KeyCapView : HardwareControlView
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         Keyboard.ClearFocus();
+        UiState.Shared.IsEditingNameBox = false;
         Engine.HandleKeyPressWithModifiers(Index, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
         e.Handled = true;
     }
@@ -226,6 +230,7 @@ public abstract class ValueControlView : HardwareControlView
     protected override void Attach()
     {
         base.Attach();
+        Engine.LiveValueChanged -= OnLive;
         Engine.LiveValueChanged += OnLive;
     }
 

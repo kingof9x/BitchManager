@@ -26,6 +26,9 @@ public sealed partial class MainWindow : Window, IConsoleHost
     private readonly Grid _overlayLayer = new();
     private readonly Grid _chromeLayer = new();
     private FrameworkElement? _centerDeck;
+    // Kept across faceplate rebuilds: a wing-width drag rebuilds the faceplate on every move, and a new divider
+    // would lose the mouse capture after the first step.
+    private WingResizeDivider? _leftDivider, _rightDivider;
     private readonly Dictionary<StudioModuleID, ModuleWindow> _moduleWindows = new();
     private TutorialOverlay? _tutorial;
     private bool _layoutPending;
@@ -60,6 +63,8 @@ public sealed partial class MainWindow : Window, IConsoleHost
         {
             Background = Pal.White(0.07).Brush();
             _centerDeck = null;
+            // Force a faceplate rebuild: SaveAndApplyActiveCustomTheme raises only ThemeChanged (no property change).
+            _effLeftW = -1;
             ScheduleLayout();
         };
         _e.ModuleWindowRequested += OpenModuleWindow;
@@ -119,7 +124,7 @@ public sealed partial class MainWindow : Window, IConsoleHost
         _consoleScaleHost.Child = _consoleContainer;
         _consoleScaleHost.HorizontalAlignment = HorizontalAlignment.Center;
         _consoleScaleHost.VerticalAlignment = VerticalAlignment.Top;
-        _faceplateHost.Margin = new Thickness(16, 14, 16, 14);
+        _faceplateHost.Margin = new Thickness(16, 14, 16, 10);
         _faceplateHost.VerticalAlignment = VerticalAlignment.Top;
         _consoleContainer.Children.Add(_faceplateHost);
         _consoleContainer.Children.Add(BuildNotices());
@@ -218,7 +223,10 @@ public sealed partial class MainWindow : Window, IConsoleHost
             _faceplateHost.Content = BuildFaceplate(effLeftW, effRightW, chassisWidth);
         }
         _consoleContainer.Width = containerW;
-        _consoleContainer.Height = Math.Max(consoleBaseHeight, e.ChassisContentHeight + 44 + 28);
+        // Swift frames the console at consoleBaseHeight (= chassis + 44 + 24); a taller container overflowed the
+        // auto-fit height by 4 pt and always showed both scroll bars when the fit was height-limited.
+        _consoleContainer.Height = consoleBaseHeight;
+        if (_topBarBox.Child is FrameworkElement topBar) topBar.MinWidth = Math.Max(0, winW - 32);
         _consoleScale.ScaleX = fitScale;
         _consoleScale.ScaleY = fitScale;
         if (Math.Abs(e.LastComputedFitScale - fitScale) >= 0.005) e.LastComputedFitScale = fitScale;
@@ -236,7 +244,7 @@ public sealed partial class MainWindow : Window, IConsoleHost
         if (e.HasLeftWing)
         {
             var wing = BuildWing(ModuleZone.LeftWing, e.LeftWingModules, effLeftW);
-            var div = new WingResizeDivider(e, true);
+            var div = Reuse(ref _leftDivider, () => new WingResizeDivider(e, true));
             var w = Ui.H(10, wing, div);
             w.VerticalAlignment = VerticalAlignment.Top;
             row.Children.Add(new Border { Child = w, Width = effLeftW + 24, VerticalAlignment = VerticalAlignment.Top });
@@ -256,7 +264,7 @@ public sealed partial class MainWindow : Window, IConsoleHost
         if (e.HasRightWing)
         {
             var wing = BuildWing(ModuleZone.RightWing, e.RightWingModules, effRightW);
-            var div = new WingResizeDivider(e, false);
+            var div = Reuse(ref _rightDivider, () => new WingResizeDivider(e, false));
             var w = Ui.H(10, div, wing);
             w.VerticalAlignment = VerticalAlignment.Top;
             row.Children.Add(new Border { Child = w, Width = effRightW + 24, VerticalAlignment = VerticalAlignment.Top });
@@ -276,6 +284,12 @@ public sealed partial class MainWindow : Window, IConsoleHost
             VerticalAlignment = VerticalAlignment.Top,
         };
         return plate;
+    }
+
+    private static T Reuse<T>(ref T? field, Func<T> make) where T : FrameworkElement
+    {
+        if (field?.Parent is Panel p) p.Children.Remove(field);
+        return field ??= make();
     }
 
     private FrameworkElement BuildWing(ModuleZone zone, List<StudioModuleID> modules, double width)
@@ -651,7 +665,11 @@ public sealed class WingResizeDivider : FrameworkElement
         else _e.RightWingWidth = target;
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs ev)
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs ev) => EndDrag();
+
+    protected override void OnLostMouseCapture(MouseEventArgs ev) => EndDrag();
+
+    private void EndDrag()
     {
         if (!_drag) return;
         _drag = false;

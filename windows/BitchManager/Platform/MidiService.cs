@@ -27,6 +27,7 @@ public sealed class MidiService : IDisposable
     private readonly Dictionary<string, MidiIn> _openInputs = new();
     private readonly Dictionary<string, MidiOut> _openOutputs = new();
     private readonly object _lock = new();
+    private readonly Dictionary<string, DateTime> _failedOutputs = new();
 
     public static List<string> InputNames()
     {
@@ -78,9 +79,10 @@ public sealed class MidiService : IDisposable
             {
                 var name = names[i];
                 if (!wanted.Contains(name) || _openInputs.ContainsKey(name)) continue;
+                MidiIn? input = null;
                 try
                 {
-                    var input = new MidiIn(i);
+                    input = new MidiIn(i);
                     var captured = name;
                     var isVirtualIn = IsVirtualIn(name);
                     input.MessageReceived += (_, e) => OnShort(captured, isVirtualIn, e.RawMessage);
@@ -96,6 +98,11 @@ public sealed class MidiService : IDisposable
                 }
                 catch
                 {
+                    // Close a handle that opened but failed to start, or the device stays held by us and every retry fails.
+                    if (input != null)
+                    {
+                        try { input.Dispose(); } catch { }
+                    }
                     failed.Add(name);
                 }
             }
@@ -125,6 +132,9 @@ public sealed class MidiService : IDisposable
         lock (_lock)
         {
             if (_openOutputs.TryGetValue(name, out var o)) return o;
+            // An output another app holds (WinMM ports are single-client) fails to open; don't re-enumerate and
+            // throw on every LED frame, retry at most every 2 s.
+            if (_failedOutputs.TryGetValue(name, out var failedAt) && (DateTime.UtcNow - failedAt).TotalSeconds < 2) return null;
             var names = OutputNames();
             var idx = names.IndexOf(name);
             if (idx < 0) return null;
@@ -132,10 +142,12 @@ public sealed class MidiService : IDisposable
             {
                 o = new MidiOut(idx);
                 _openOutputs[name] = o;
+                _failedOutputs.Remove(name);
                 return o;
             }
             catch
             {
+                _failedOutputs[name] = DateTime.UtcNow;
                 return null;
             }
         }

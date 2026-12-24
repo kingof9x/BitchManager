@@ -27,7 +27,7 @@ public static class InspectorHud
     public static FrameworkElement Build(BitchBoyEngine engine, IConsoleHost host)
     {
         var hud = new InspectorHost(engine, h => BuildContent(engine, h),
-            nameof(BitchBoyEngine.SelectedIndex), nameof(BitchBoyEngine.SelectedIndices), nameof(BitchBoyEngine.ControlsVersion),
+            nameof(BitchBoyEngine.SelectedIndex), nameof(BitchBoyEngine.SelectedIndices),
             nameof(BitchBoyEngine.Controls), nameof(BitchBoyEngine.CurrentTheme), nameof(BitchBoyEngine.ActiveCustomTheme),
             nameof(BitchBoyEngine.DetachedModules), nameof(BitchBoyEngine.CopiedControlConfig), nameof(BitchBoyEngine.CopiedColorVelocity),
             nameof(BitchBoyEngine.UndoStepsCount), nameof(BitchBoyEngine.RedoStepsCount), nameof(BitchBoyEngine.CanUndo),
@@ -36,8 +36,25 @@ public static class InspectorHud
         // .onChange(of: engine.selectedIndex) { isEditingNameBox = false }
         hud.OnEngineChange = name =>
         {
-            if (name == nameof(BitchBoyEngine.SelectedIndex) && S.IsEditingNameBox) S.IsEditingNameBox = false;
+            if (name == nameof(BitchBoyEngine.SelectedIndex) && S.IsEditingNameBox)
+            {
+                S.IsEditingNameBox = false;
+                // Drop focus so the stale name box (bound to the previous control) is replaced right away.
+                if (hud.IsKeyboardFocusWithin) Keyboard.ClearFocus();
+            }
         };
+        // The HUD only shows the selected control, so only its own edits (or whole-array changes) rebuild it —
+        // not every fader move / LED change elsewhere (ControlsVersion changes ~20-60×/s under MIDI traffic).
+        Action<int> onControl = i =>
+        {
+            if (i < 0 || i == SelIdx(engine)) hud.Schedule();
+        };
+        hud.Loaded += (_, _) =>
+        {
+            engine.ControlChanged -= onControl;
+            engine.ControlChanged += onControl;
+        };
+        hud.Unloaded += (_, _) => engine.ControlChanged -= onControl;
         return hud;
     }
 

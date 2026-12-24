@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace BitchManager.Models;
 
 public sealed class CustomLightEffect
@@ -6,6 +9,7 @@ public sealed class CustomLightEffect
     public string Name { get; set; } = "";
     public bool IsProcedural { get; set; }
     /// <summary>Each frame is 49 velocities (0..127).</summary>
+    [JsonConverter(typeof(FrameListConverter))]
     public List<byte[]> Frames { get; set; } = new();
     public double Fps { get; set; } = 10.0;
     public CustomFXLoopMode LoopMode { get; set; } = CustomFXLoopMode.Loop;
@@ -126,6 +130,46 @@ public sealed class CustomLightEffect
         };
 
         return new() { connect, heart, cross, bar, synth };
+    }
+}
+
+/// <summary>
+/// Writes frames as arrays of numbers like Swift's [[UInt8]] (System.Text.Json would write byte[] as base64),
+/// so clipboard FX JSON is interchangeable with the Mac app. Also reads base64 strings saved by older builds.
+/// </summary>
+public sealed class FrameListConverter : JsonConverter<List<byte[]>>
+{
+    public override List<byte[]> Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        var list = new List<byte[]>();
+        if (r.TokenType == JsonTokenType.Null) return list;
+        if (r.TokenType != JsonTokenType.StartArray) throw new JsonException();
+        while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+        {
+            if (r.TokenType == JsonTokenType.String)
+            {
+                list.Add(r.GetBytesFromBase64());
+                continue;
+            }
+            if (r.TokenType != JsonTokenType.StartArray) throw new JsonException();
+            var frame = new List<byte>(49);
+            while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+                frame.Add((byte)Math.Clamp(r.GetInt32(), 0, 255));
+            list.Add(frame.ToArray());
+        }
+        return list;
+    }
+
+    public override void Write(Utf8JsonWriter w, List<byte[]> value, JsonSerializerOptions o)
+    {
+        w.WriteStartArray();
+        foreach (var frame in value)
+        {
+            w.WriteStartArray();
+            foreach (var b in frame) w.WriteNumberValue(b);
+            w.WriteEndArray();
+        }
+        w.WriteEndArray();
     }
 }
 
