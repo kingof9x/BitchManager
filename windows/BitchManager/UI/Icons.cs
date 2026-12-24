@@ -56,6 +56,10 @@ public static class Icons
         ["star.fill"] = "\uE735", ["star"] = "\uE734", ["bell.fill"] = "\uEA8F", ["lock.fill"] = "\uE72E", ["plus"] = "\uE710", ["minus"] = "\uE738",
         ["square.and.arrow.down"] = "\uE896", ["square.and.arrow.up"] = "\uE898", ["arrow.down.circle"] = "\uE896", ["timer"] = "\uE916",
         ["metronome.fill"] = "\uE916", ["clock.fill"] = "\uE916", ["music.note"] = "\uEC4F", ["record.circle"] = "\uE7C8",
+        ["plus.circle"] = "\uE710",
+        ["scope"] = "\uE7C8", ["paintbrush"] = "\uE771", ["bolt.circle.fill"] = "\uE945",
+        ["checkmark.square.fill"] = "\uE73D", ["square"] = "\uE739", ["app.badge.fill"] = "\uECAA", ["textformat"] = "\uE8D2",
+        ["person.crop.square.fill"] = "\uE77B", ["folder.badge.plus"] = "\uE8F4",
     };
 
     private static readonly (string key, string glyph)[] Fuzzy =
