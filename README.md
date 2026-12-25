@@ -103,7 +103,7 @@ Have questions, suggestions, or want to share your custom profiles?
 
 **Status:** Testing the Windows port on hardware  
 **Waiting on:** Developer: side-by-side test of the Windows port against the Mac app (checklist below)  
-**Notes:** Windows port rebuilt from Mac v3.0.0 in [PR #8](https://github.com/kingof9x/BitchManager/pull/8). It launches, passes the automated self-test on Windows, and detects the BitchBoy. Test build: [BitchManager.exe](https://github.com/kingof9x/BitchManager/releases/download/pr-8/BitchManager.exe).  
+**Notes:** Windows port rebuilt from Mac v3.0.0 in [PR #8](https://github.com/kingof9x/BitchManager/pull/8). It launches, passes the automated self-test on Windows, and detects the BitchBoy. First hardware test passed on 2026-12-25 (basic functionality confirmed); each feature below still needs testing. Test build: [BitchManager.exe](https://github.com/kingof9x/BitchManager/releases/download/pr-8/BitchManager.exe).  
 **Last updated:** 2026-12-25
 
 ### Task list
