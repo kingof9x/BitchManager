@@ -24,10 +24,9 @@ public sealed partial class BitchBoyEngine
         {
             source = style switch
             {
-                "BADGE" => LoadIconSource(new Uri("pack://application:,,,/Assets/appicon.png")),
-                "LOGO" => LoadIconSource(new Uri("pack://application:,,,/Assets/appicon.png")),
-                _ => LoadIconSource(new Uri("pack://application:,,,/Assets/squirrel.png"))
-                     ?? LoadIconSource(new Uri("pack://application:,,,/Assets/appicon.png")),
+                "BADGE" => BitchManager.UI.AppImages.Load("appicon.png"),
+                "LOGO" => BitchManager.UI.AppImages.Load("appicon.png"),
+                _ => BitchManager.UI.AppImages.Load("squirrel.png") ?? BitchManager.UI.AppImages.Load("appicon.png"),
             };
         }
         if (source == null)

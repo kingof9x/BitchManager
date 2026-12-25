@@ -48,11 +48,7 @@ public sealed partial class MainWindow : Window, IConsoleHost
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        try
-        {
-            Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.ico"));
-        }
-        catch { }
+        if (AppImages.WindowIcon is { } icon) Icon = icon;
 
         BuildLayout();
         Content = _root;
@@ -589,28 +585,76 @@ public sealed partial class MainWindow : Window, IConsoleHost
     }
 }
 
-/// <summary>Shared images.</summary>
+/// <summary>
+/// Shared images. They are embedded resources read straight from the exe, not pack:// URIs, so they
+/// load the same way in a single-file publish. A failed load returns a 1x1 transparent bitmap:
+/// a half-initialised BitmapImage throws "No information was found about this pixel format" at
+/// render time, which took down the whole window.
+/// </summary>
 public static class AppImages
 {
-    private static BitmapImage? _appIcon;
-    private static BitmapImage? _squirrel;
+    private static BitmapSource? _appIcon;
+    private static BitmapSource? _squirrel;
+    private static BitmapSource? _windowIcon;
+    private static bool _windowIconTried;
 
-    public static BitmapImage AppIcon => _appIcon ??= Load("Assets/appicon.png");
-    public static BitmapImage Squirrel => _squirrel ??= Load("Assets/squirrel.png");
+    public static BitmapSource AppIcon => _appIcon ??= Load("appicon.png") ?? Blank();
+    public static BitmapSource Squirrel => _squirrel ??= Load("squirrel.png") ?? Blank();
 
-    private static BitmapImage Load(string path)
+    /// <summary>The .ico for window title bars, or null if it can't be read.</summary>
+    public static BitmapSource? WindowIcon
     {
-        var img = new BitmapImage();
+        get
+        {
+            if (!_windowIconTried) { _windowIconTried = true; _windowIcon = Load("app.ico", largestFrame: true); }
+            return _windowIcon;
+        }
+    }
+
+    /// <summary>Decodes an embedded asset (Assets/name) to a frozen Pbgra32 bitmap, or null.</summary>
+    public static BitmapSource? Load(string name, bool largestFrame = false)
+    {
         try
         {
-            img.BeginInit();
-            img.UriSource = new Uri($"pack://application:,,,/{path}");
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.EndInit();
-            img.Freeze();
+            using var stream = typeof(AppImages).Assembly.GetManifestResourceStream("Assets." + name);
+            if (stream == null) { Report(name, new FileNotFoundException("embedded resource missing", name)); return null; }
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            BitmapSource frame = decoder.Frames[0];
+            if (largestFrame)
+                foreach (var f in decoder.Frames)
+                    if (f.PixelWidth > frame.PixelWidth) frame = f;
+            BitmapSource result = frame.Format == PixelFormats.Pbgra32
+                ? frame
+                : new FormatConvertedBitmap(frame, PixelFormats.Pbgra32, null, 0);
+            // Copy the pixels so nothing is decoded lazily at render time.
+            var copy = new WriteableBitmap(result);
+            copy.Freeze();
+            return copy;
+        }
+        catch (Exception ex)
+        {
+            Report(name, ex);
+            return null;
+        }
+    }
+
+    private static void Report(string name, Exception ex)
+    {
+        if (App.SelfTest.Active) App.SelfTest.Fail($"load image {name}", ex);
+        try
+        {
+            var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BitchManager");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(System.IO.Path.Combine(dir, "crash.log"), $"[{DateTime.Now:O}] could not load image {name}: {ex}\n\n");
         }
         catch { }
-        return img;
+    }
+
+    private static BitmapSource Blank()
+    {
+        var b = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Pbgra32, null, new byte[4], 4);
+        b.Freeze();
+        return b;
     }
 }
 

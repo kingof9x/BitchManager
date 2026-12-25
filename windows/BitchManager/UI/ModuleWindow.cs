@@ -31,11 +31,7 @@ public sealed class ModuleWindow : Window
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Topmost = e.IsModuleWindowTopMost(m);
         ShowActivated = true;
-        try
-        {
-            Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.ico"));
-        }
-        catch { }
+        if (AppImages.WindowIcon is { } icon) Icon = icon;
         Content = Ui.Reactive(e, () => Build(host), nameof(BitchBoyEngine.CurrentTheme), nameof(BitchBoyEngine.ActiveCustomTheme),
             nameof(BitchBoyEngine.PinnedModuleWindows), nameof(BitchBoyEngine.IsWindowAlwaysOnTop));
         PreviewKeyDown += (_, ev) =>

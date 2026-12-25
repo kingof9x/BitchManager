@@ -52,11 +52,20 @@ public static class SelfTest
         }
     }
 
+    /// <summary>True while a self-test run is in progress.</summary>
+    public static bool Active { get; private set; }
+
     public static int Run(Application app, string reportPath)
     {
+        Active = true;
         _report = reportPath;
         Note("self-test start");
         RunAllTypeInitializers();
+        Step("load embedded images", () =>
+        {
+            foreach (var name in new[] { "appicon.png", "squirrel.png", "app.ico" })
+                if (AppImages.Load(name) == null) throw new InvalidOperationException($"could not load {name}");
+        });
 
         BitchBoyEngine? engine = null;
         MainWindow? window = null;

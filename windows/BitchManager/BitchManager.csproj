@@ -24,8 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\*.png" />
-    <Resource Include="Assets\app.ico" />
+    <EmbeddedResource Include="Assets\*.png;Assets\app.ico" LogicalName="Assets.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
