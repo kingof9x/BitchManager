@@ -5,6 +5,18 @@ namespace BitchManager.Models;
 
 public static class BitchBoyKeyMap
 {
+    // Static fields initialise in declaration order: the note arrays must come before
+    // BuildNoteTable() reads them, or it sees null (the v3.0.0 port's launch crash).
+    public static readonly byte[][] GridNotes =
+    {
+        new byte[] { 64, 65, 66, 67, 96, 97, 98, 99 },
+        new byte[] { 60, 61, 62, 63, 92, 93, 94, 95 },
+        new byte[] { 56, 57, 58, 59, 88, 89, 90, 91 },
+        new byte[] { 52, 53, 54, 55, 84, 85, 86, 87 },
+    };
+    public static readonly byte[] StripNotes = { 48, 49, 50, 51, 80, 81, 82, 83 };
+    public static readonly byte[] PadNotes = { 44, 45, 46, 40, 41, 42, 36, 37, 38 };
+
     public static readonly (int Col, int Row)[] KeyPositions = BuildPositions();
     public static readonly double[,] KeyDistances = BuildDistances();
     public static readonly int[] NoteToIndex = BuildNoteTable();
@@ -31,16 +43,6 @@ public static class BitchBoyKeyMap
         }
         return m;
     }
-
-    public static readonly byte[][] GridNotes =
-    {
-        new byte[] { 64, 65, 66, 67, 96, 97, 98, 99 },
-        new byte[] { 60, 61, 62, 63, 92, 93, 94, 95 },
-        new byte[] { 56, 57, 58, 59, 88, 89, 90, 91 },
-        new byte[] { 52, 53, 54, 55, 84, 85, 86, 87 },
-    };
-    public static readonly byte[] StripNotes = { 48, 49, 50, 51, 80, 81, 82, 83 };
-    public static readonly byte[] PadNotes = { 44, 45, 46, 40, 41, 42, 36, 37, 38 };
 
     private static int[] BuildNoteTable()
     {

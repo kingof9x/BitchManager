@@ -18,6 +18,28 @@ jobs:
           dotnet-version: 8.0.x
       - name: Publish single-file exe
         run: dotnet publish windows/BitchManager/BitchManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      # Start the real exe on this Windows runner (no MIDI devices, no loopMIDI) and drive it
+      # through every module, studio and simulated BitchBoy input. A crash or hang fails the build,
+      # so a broken exe never reaches the PR's test-build download.
+      - name: Self-test the exe on Windows
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath publish\BitchManager.exe -ArgumentList '--self-test', "$PWD\selftest-report.txt" -Wait -PassThru
+          if (Test-Path selftest-report.txt) { Get-Content selftest-report.txt } else { Write-Host "No self-test report was written." }
+          $log = Join-Path $env:APPDATA 'BitchManager\crash.log'
+          if (Test-Path $log) { Write-Host "--- crash.log ---"; Get-Content $log; Copy-Item $log crash.log }
+          Write-Host "Exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Upload self-test report (failures only)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-report
+          path: |
+            selftest-report.txt
+            crash.log
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: BitchManager-win-x64

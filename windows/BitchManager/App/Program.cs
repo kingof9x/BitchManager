@@ -8,12 +8,14 @@ namespace BitchManager.App;
 public static class Program
 {
     [STAThread]
-    public static void Main()
+    public static int Main(string[] args)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         AppTheme.Apply(app);
+        var selfTest = SelfTest.IsRequested(args, out var reportPath);
         app.DispatcherUnhandledException += (_, e) =>
         {
+            if (selfTest) SelfTest.Fail("unhandled UI exception", e.Exception);
             try
             {
                 var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BitchManager");
@@ -23,6 +25,8 @@ public static class Program
             catch { }
             e.Handled = true;
         };
+        if (selfTest) return SelfTest.Run(app, reportPath);
+
         BitchBoyEngine engine;
         MainWindow window;
         try
@@ -40,9 +44,10 @@ public static class Program
             }
             catch { }
             MessageBox.Show($"BitchManager could not start:\n\n{ex.Message}\n\nDetails were saved to %APPDATA%\\BitchManager\\crash.log", "BitchManager");
-            return;
+            return 1;
         }
         app.Exit += (_, _) => engine.Shutdown();
         app.Run(window);
+        return 0;
     }
 }
