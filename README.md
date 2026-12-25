@@ -101,12 +101,118 @@ Have questions, suggestions, or want to share your custom profiles?
 
 ## Project status
 
-**Status:** Waiting on others  
-**Waiting on:** Upstream development to settle down  
-**Notes:** Proof of concept demonstrated (native Windows port).  
-**Last updated:** 2026-11-02
+**Status:** Testing the Windows port on hardware  
+**Waiting on:** Developer: side-by-side test of the Windows port against the Mac app (checklist below)  
+**Notes:** Windows port rebuilt from Mac v3.0.0 in [PR #8](https://github.com/kingof9x/BitchManager/pull/8). It launches, passes the automated self-test on Windows, and detects the BitchBoy. Test build: [BitchManager.exe](https://github.com/kingof9x/BitchManager/releases/download/pr-8/BitchManager.exe).  
+**Last updated:** 2026-12-25
 
 ### Task list
 
-- [ ] Port the changes once upstream development settles (blocked)
+- [ ] Work through the Windows vs Mac feature checklist below with the BitchBoy plugged in
+- [ ] Report anything that differs from the Mac app (a screenshot of each side helps)
+- [ ] Merge PR #8 once the checklist passes
 
+### Windows vs Mac feature checklist
+
+Run the Mac app and the Windows build side by side. Tick an item when Windows behaves the same as the Mac. Windows uses Ctrl where the Mac uses ⌘.
+
+**Connection and hardware**
+- [ ] Status pill shows ONLINE when the BitchBoy is plugged in, and OFFLINE when unplugged
+- [ ] Unplug and replug: it reconnects by itself (and Rescan BitchBoy Hardware, Ctrl+Shift+R, works)
+- [ ] On-connect light show and "connected & ready" banner play when the BitchBoy connects (Preview On-Connect FX Now)
+- [ ] HW MIDI button mutes and unmutes all MIDI sent to the hardware
+- [ ] Key LEDs on the BitchBoy match the colors shown on screen
+- [ ] LEDs stay correct after minimising and restoring the window
+
+**Console (69 controls)**
+- [ ] 8x4 grid: every pad lights on screen when pressed on the hardware, and shows its name, color and note
+- [ ] 1x8 strip (S1 to S8) and 3x3 keypad (P1 to P9) work the same
+- [ ] 8 vertical faders (CC 0 to 7) follow the hardware
+- [ ] 4 horizontal faders (CC 8 to 11) follow the hardware
+- [ ] 8 rotary knobs (CC 20 to 27) follow the hardware; double-click centers at 64
+- [ ] Clicking a pad on screen selects it; Shift-click multi-selects; Ctrl+A selects all; Esc deselects
+- [ ] RX stream updates when you press a hardware pad
+
+**Color picker and LED HUD**
+- [ ] Change the IDLE LED color (slider, VEL box, color name)
+- [ ] Change the PRESSED LED color from the quick color palette
+- [ ] Rename a key with NAME
+- [ ] Step through controls with the < > arrows
+- [ ] LED palette modes (Velocity multi-color, Cyber cyan, Matrix green, Solar amber, Synth magenta, Arctic white)
+
+**Mapping editor (right-click a pad, Edit Mapping & Assignment)**
+- [ ] Feedback modes: Momentary, Toggle, Static, Custom color, Echo velocity, Disabled
+- [ ] Action: Passthrough MIDI
+- [ ] Action: QWERTY macro (keystroke chords, typed text, timed delays) types into another app
+- [ ] Action: Script (AppleScript on Mac; PowerShell on Windows, `cmd:` prefix for cmd.exe)
+- [ ] Action: OSC over UDP (Float, Int, String, Boolean arguments and release value)
+- [ ] Action: MIDI Show Control broadcast
+- [ ] Action: Art-Net DMX and sACN (E1.31) DMX
+- [ ] Assign a keyboard key to a control from the HUD
+
+**Editing**
+- [ ] Copy, paste, cut, duplicate a control (Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+D)
+- [ ] Paste color only (Ctrl+Alt+V)
+- [ ] Undo and redo (Ctrl+Z); Clear Undo History
+
+**Memory slots (A to H)**
+- [ ] Switch slots (SLOT menu, Memory Slots module, Ctrl+[ and Ctrl+])
+- [ ] Each slot keeps its own colors, names and mappings
+- [ ] Save slot (Ctrl+S), clone to next slot (Ctrl+Shift+S), lock a slot, rename a slot
+- [ ] Export preset JSON to clipboard (Ctrl+E) and import it back (Ctrl+I)
+- [ ] Export and import slot JSON files
+- [ ] A JSON exported on the Mac imports on Windows, and the other way round
+
+**MIDI router**
+- [ ] MIDI from the BitchBoy reaches a DAW or synth on Windows (pick an output target in the router)
+- [ ] MIDI thru, forward notes, forward CCs, forward UI clicks
+- [ ] Remap channel, transpose (-24 to +24), velocity curve (Linear, Soft, Hard, Max 127)
+- [ ] Send a TEST CHORD and watch the TX out stream
+- [ ] Tap tempo
+- [ ] (Optional, needs loopMIDI) BitchBoy Virtual Out / Virtual In ports
+
+**Hardware MIDI and mute**
+- [ ] Choose what the controller may do: send MIDI, trigger hotkeys, both, or nothing
+- [ ] Input channel filter; blocked packet count goes up while muted
+
+**Show control (OSC studio)**
+- [ ] QLab template (port 53000, 32 cues, transport keys, 8 volume faders)
+- [ ] Resolume template (port 7000, clip grid, layer opacity faders)
+- [ ] ETC Eos template (port 8000, Go/Stop, submaster faders)
+- [ ] Manual UDP packet tester sends to a target IP and port
+- [ ] Enable and disable all OSC mappings; Emergency blackout
+- [ ] MSC, Art-Net and sACN tabs send (check with the protocol terminal or a receiver)
+
+**Lighting**
+- [ ] Built-in LED FX: Rainbow wave, Cylon scanner, Digital matrix, Cyberpunk pulse, Live fader VU, Fire & embers, Center ripple, Twinkle stars, Strobe flash, Heartbeat, Plasma field, Spiral vortex, EQ dance, Color runner
+- [ ] Stop FX and restore preset LEDs (Ctrl+.); Panic blackout (Ctrl+K); Rainbow refresh wave (Ctrl+R)
+- [ ] LED cycle calibration sweep
+- [ ] Reactive key FX: TEST RIPPLE PULSE, and effects ripple across the hardware when you press keys
+- [ ] Custom FX studio: paint frames, frame delays, Loop / Bounce / 1-shot playback
+- [ ] Custom FX studio: procedural lighting synthesizer (wave shapes)
+- [ ] User custom light shows appear in the FX menu and play on the hardware
+- [ ] Custom FX made on the Mac import on Windows
+
+**Protocol terminal**
+- [ ] Console, Network and Settings tabs show MIDI, OSC, DMX and system messages
+- [ ] Pause logging, clear logs (Ctrl+L), copy logs (Ctrl+Shift+C), text size (Ctrl+Alt+= / - / 0)
+- [ ] Inject mock test protocol packets
+
+**Workspace and windows**
+- [ ] Drag modules between Left wing, Right wing and Bottom rack (rearrange mode, then DONE)
+- [ ] Resize modules (drag handles; Compact, Standard, Expanded for all)
+- [ ] Spotlight a module (click its title bar); close with the X or Esc
+- [ ] Pop a module out into its own window; dock it back; Dock All (Ctrl+Shift+D)
+- [ ] Pin a module window, and keep the main window always on top
+- [ ] Reset module positions to defaults
+- [ ] Layout and module positions are remembered after restarting the app
+
+**Appearance, sound and app**
+- [ ] Chassis themes from the menu, and the Custom Theme Studio
+- [ ] Zoom 50% to 200%, and Auto-fit to window (Ctrl+0)
+- [ ] Frame rate: 60 FPS and 120 FPS
+- [ ] Sound packs: 8-bit arcade, Cherry MX blue, Sci-fi synth, Custom sounds (Manage Custom Sounds), Mute
+- [ ] Inspector HUD and engine telemetry
+- [ ] Interactive tutorial: every step's tasks tick off, and SHOW ME does the step
+- [ ] Check for updates on GitHub, and About BitchManager
+- [ ] Settings are kept after quitting and reopening
