@@ -1,93 +1,6 @@
-using System.Reflection;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
 namespace BitchManager.Models;
 
-/// <summary>
-/// The Swift string raw value for an enum case. Used for display text and for JSON so presets
-/// exported from the Mac app import cleanly on Windows (and the other way round).
-/// </summary>
-[AttributeUsage(AttributeTargets.Field)]
-public sealed class RawAttribute(string value) : Attribute
-{
-    public string Value { get; } = value;
-}
-
-public static class Raw
-{
-    private static readonly Dictionary<Type, (Dictionary<Enum, string> toRaw, Dictionary<string, Enum> fromRaw)> Cache = new();
-
-    private static (Dictionary<Enum, string> toRaw, Dictionary<string, Enum> fromRaw) Maps(Type t)
-    {
-        lock (Cache)
-        {
-            if (Cache.TryGetValue(t, out var m)) return m;
-            var to = new Dictionary<Enum, string>();
-            var from = new Dictionary<string, Enum>();
-            foreach (var f in t.GetFields(BindingFlags.Public | BindingFlags.Static))
-            {
-                var val = (Enum)f.GetValue(null)!;
-                var raw = f.GetCustomAttribute<RawAttribute>()?.Value ?? f.Name;
-                to[val] = raw;
-                from[raw] = val;
-            }
-            m = (to, from);
-            Cache[t] = m;
-            return m;
-        }
-    }
-
-    public static string Of(Enum value) => Maps(value.GetType()).toRaw.TryGetValue(value, out var s) ? s : value.ToString();
-
-    public static bool TryParse<T>(string raw, out T value) where T : struct, Enum
-    {
-        if (Maps(typeof(T)).fromRaw.TryGetValue(raw, out var e)) { value = (T)e; return true; }
-        value = default;
-        return false;
-    }
-
-    public static T[] All<T>() where T : struct, Enum => Enum.GetValues<T>();
-}
-
-public static class EnumExtensions
-{
-    public static string RawValue(this Enum value) => Raw.Of(value);
-}
-
-/// <summary>Serializes enums by their Swift raw value; unknown values fall back to the default case.</summary>
-public sealed class RawEnumConverterFactory : JsonConverterFactory
-{
-    public override bool CanConvert(Type typeToConvert) => typeToConvert.IsEnum;
-
-    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
-        => (JsonConverter)Activator.CreateInstance(typeof(RawEnumConverter<>).MakeGenericType(typeToConvert))!;
-
-    private sealed class RawEnumConverter<T> : JsonConverter<T> where T : struct, Enum
-    {
-        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            if (reader.TokenType == JsonTokenType.String && Raw.TryParse<T>(reader.GetString() ?? "", out var v)) return v;
-            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var n))
-            {
-                var e = (T)Enum.ToObject(typeof(T), n);
-                if (Enum.IsDefined(e)) return e;
-            }
-            return default;
-        }
-
-        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
-            => writer.WriteStringValue(Raw.Of(value));
-    }
-}
-
-public enum ControlKind
-{
-    [Raw("key")] Key,       // 49 mechanical backlit keys (hardware LEDs)
-    [Raw("vfader")] VFader, // 8 vertical faders (CC 0..7)
-    [Raw("hfader")] HFader, // 4 horizontal faders (CC 8..11)
-    [Raw("knob")] Knob,     // 8 rotary knobs (CC 20..27)
-}
+public enum ControlKind { [Raw("key")] Key, [Raw("vfader")] VFader, [Raw("hfader")] HFader, [Raw("knob")] Knob }
 
 public enum FeedbackMode
 {
@@ -104,7 +17,6 @@ public enum ActionType
     [Raw("PASSTHROUGH")] Passthrough,
     [Raw("QWERTY_MACRO")] Qwerty,
     [Raw("OSC_UDP")] Osc,
-    // Kept as "APPLESCRIPT" for preset compatibility; on Windows the script text runs in PowerShell.
     [Raw("APPLESCRIPT")] AppleScript,
     [Raw("MSC_BROADCAST")] Msc,
     [Raw("ARTNET_DMX")] ArtNet,
@@ -130,33 +42,25 @@ public enum LEDFXMode
     [Raw("COLOR RUNNER")] ColorChase,
 }
 
-public enum StudioModuleID
+public static class LEDFXModeExt
 {
-    [Raw("MIDI ROUTER // OUT")] MidiRouter,
-    [Raw("MEMORY SLOTS // BANK")] MemorySlots,
-    [Raw("CUSTOM FX STUDIO")] CustomFXStudio,
-    [Raw("REACTIVE KEY FX // LIVE")] ReactiveKeyFX,
-    [Raw("SHOW CONTROL // OSC STUDIO")] ShowControl,
-}
-
-public static class StudioModuleInfo
-{
-    public static string ShortName(this StudioModuleID m) => m switch
+    public static string Icon(this LEDFXMode m) => m switch
     {
-        StudioModuleID.MidiRouter => "MIDI ROUTER",
-        StudioModuleID.MemorySlots => "MEMORY SLOTS",
-        StudioModuleID.CustomFXStudio => "CUSTOM FX",
-        StudioModuleID.ReactiveKeyFX => "REACTIVE FX",
-        _ => "SHOW CTRL",
-    };
-
-    public static double DefaultSlotHeight(this StudioModuleID m) => m switch
-    {
-        StudioModuleID.MidiRouter => 340,
-        StudioModuleID.MemorySlots => 240,
-        StudioModuleID.CustomFXStudio => 340,
-        StudioModuleID.ReactiveKeyFX => 220,
-        _ => 340,
+        LEDFXMode.StaticFX => "power",
+        LEDFXMode.RainbowContinuous => "rainbow",
+        LEDFXMode.KnightRider => "bolt.horizontal.fill",
+        LEDFXMode.MatrixRain => "cloud.rain.fill",
+        LEDFXMode.CyberPulse => "waveform.path",
+        LEDFXMode.VuMeter => "slider.vertical.3",
+        LEDFXMode.FireEmbers => "flame.fill",
+        LEDFXMode.WaterRipple => "circle.dotted",
+        LEDFXMode.Starfield => "sparkles",
+        LEDFXMode.AudioStrobe => "bolt.fill",
+        LEDFXMode.Heartbeat => "heart.fill",
+        LEDFXMode.PlasmaWave => "wind",
+        LEDFXMode.SpiralVortex => "circle.hexagonpath",
+        LEDFXMode.EqDance => "chart.bar.xaxis",
+        _ => "arrow.triangle.2.circlepath",
     };
 }
 
@@ -166,6 +70,30 @@ public enum ModuleZone
     [Raw("RIGHT WING")] RightWing,
     [Raw("BOTTOM RACK")] BottomRack,
     [Raw("FLOATING")] Floating,
+}
+
+public static class ModuleZoneExt
+{
+    public static string DisplayName(this ModuleZone z) => z.RawValue();
+    public static string Icon(this ModuleZone z) => z switch
+    {
+        ModuleZone.LeftWing => "sidebar.left",
+        ModuleZone.RightWing => "sidebar.right",
+        ModuleZone.BottomRack => "rectangle.bottomthird.inset.filled",
+        _ => "macwindow.badge.plus",
+    };
+}
+
+public enum TerminalTab { [Raw("CONSOLE")] Console, [Raw("NETWORK")] Network, [Raw("SETTINGS")] Settings }
+
+public static class TerminalTabExt
+{
+    public static string Icon(this TerminalTab t) => t switch
+    {
+        TerminalTab.Console => "apple.terminal.fill",
+        TerminalTab.Network => "network",
+        _ => "slider.horizontal.3",
+    };
 }
 
 public enum SoundPack
@@ -188,6 +116,31 @@ public enum SoundEffect
     [Raw("hardwareDisconnected")] HardwareDisconnected,
 }
 
+public static class SoundEffectExt
+{
+    public static string DisplayName(this SoundEffect e) => e switch
+    {
+        SoundEffect.KeyTap => "49-KEY MECHANICAL PRESS",
+        SoundEffect.FaderSlide => "VERTICAL / HORIZ FADER SLIDE",
+        SoundEffect.KnobTick => "ROTARY KNOB DETENT TICK",
+        SoundEffect.MascotSqueak => "BITCHBOY MASCOT & LOGO TAP",
+        SoundEffect.PresetSwitch => "MEMORY SLOT / PRESET SWITCH",
+        SoundEffect.HardwareConnected => "BITCHBOY HARDWARE CONNECTED",
+        _ => "BITCHBOY HARDWARE DISCONNECTED",
+    };
+
+    public static string Icon(this SoundEffect e) => e switch
+    {
+        SoundEffect.KeyTap => "keyboard.fill",
+        SoundEffect.FaderSlide => "slider.vertical.3",
+        SoundEffect.KnobTick => "dial.medium.fill",
+        SoundEffect.MascotSqueak => "sparkles",
+        SoundEffect.PresetSwitch => "memorychip.fill",
+        SoundEffect.HardwareConnected => "cable.connector",
+        _ => "cable.connector.slash",
+    };
+}
+
 public enum LEDPaletteMode
 {
     [Raw("VELOCITY MULTI-COLOR")] MultiVelocity,
@@ -198,70 +151,166 @@ public enum LEDPaletteMode
     [Raw("ARCTIC WHITE")] ArcticWhite,
 }
 
+public enum HardwareSection
+{
+    [Raw("GRID")] Grid8x4,
+    [Raw("STRIP")] Strip1x8,
+    [Raw("PAD")] Keypad3x3,
+    [Raw("VFADERS")] VerticalFaders,
+    [Raw("HFADERS")] HorizontalFaders,
+    [Raw("MASTER_KNOBS")] RotaryKnobs,
+}
+
+public static class HardwareSectionExt
+{
+    public static string DisplayName(this HardwareSection s) => s switch
+    {
+        HardwareSection.Grid8x4 => "8X4 KEY GRID (32 KEYS)",
+        HardwareSection.Strip1x8 => "1X8 KEY STRIP (8 KEYS)",
+        HardwareSection.Keypad3x3 => "3X3 KEYPAD (9 KEYS)",
+        HardwareSection.VerticalFaders => "8 VERTICAL FADERS (CC 0-7)",
+        HardwareSection.HorizontalFaders => "4 HORIZONTAL FADERS (CC 8-11)",
+        _ => "2X4 ROTARY KNOBS (CC 20-27)",
+    };
+
+    public static (int Start, int End) IndexRange(this HardwareSection s) => s switch
+    {
+        HardwareSection.Grid8x4 => (0, 32),
+        HardwareSection.Strip1x8 => (32, 40),
+        HardwareSection.Keypad3x3 => (40, 49),
+        HardwareSection.VerticalFaders => (49, 57),
+        HardwareSection.HorizontalFaders => (57, 61),
+        _ => (61, 69),
+    };
+
+    public static bool Contains(this HardwareSection s, int index)
+    {
+        var (a, b) = s.IndexRange();
+        return index >= a && index < b;
+    }
+
+    public static HardwareSection? SectionFor(int index) =>
+        Enum.GetValues<HardwareSection>().Cast<HardwareSection?>().FirstOrDefault(s => s!.Value.Contains(index));
+}
+
+public enum OSCArgumentType
+{
+    [Raw("NONE")] None,
+    [Raw("FLOAT")] Float,
+    [Raw("INT")] Int,
+    [Raw("STRING")] String,
+    [Raw("BOOLEAN")] Boolean,
+    [Raw("BOOLEAN_TRUE")] BooleanTrue,
+    [Raw("BOOLEAN_FALSE")] BooleanFalse,
+}
+
+public static class OSCArgumentTypeExt
+{
+    public static string Label(this OSCArgumentType t) => t switch
+    {
+        OSCArgumentType.None => "BANG / NONE",
+        OSCArgumentType.Float => "FLOAT",
+        OSCArgumentType.Int => "INT",
+        OSCArgumentType.String => "STRING",
+        OSCArgumentType.Boolean => "BOOL",
+        OSCArgumentType.BooleanTrue => "BOOL (TRUE)",
+        _ => "BOOL (FALSE)",
+    };
+}
+
 public enum MSCCommand : byte
 {
-    [Raw("GO")] Go = 0x01,
-    [Raw("STOP")] Stop = 0x02,
-    [Raw("RESUME")] Resume = 0x03,
-    [Raw("TIMED GO")] TimedGo = 0x04,
-    [Raw("LOAD")] Load = 0x05,
-    [Raw("SET")] Set = 0x06,
-    [Raw("FIRE MACRO")] Fire = 0x07,
-    [Raw("ALL OFF / PANIC")] AllOff = 0x08,
-    [Raw("RESTORE")] Restore = 0x09,
-    [Raw("RESET")] Reset = 0x0A,
-    [Raw("GO OFF")] GoOff = 0x0B,
-    [Raw("GO JAM")] GoJam = 0x11,
-    [Raw("STANDBY +")] StandbyPlus = 0x12,
-    [Raw("STANDBY -")] StandbyMinus = 0x13,
+    Go = 0x01, Stop = 0x02, Resume = 0x03, TimedGo = 0x04, Load = 0x05, Set = 0x06, Fire = 0x07,
+    AllOff = 0x08, Restore = 0x09, Reset = 0x0A, GoOff = 0x0B, GoJam = 0x11, StandbyPlus = 0x12, StandbyMinus = 0x13,
+}
+
+public static class MSCCommandExt
+{
+    public static string Title(this MSCCommand c) => c switch
+    {
+        MSCCommand.Go => "GO",
+        MSCCommand.Stop => "STOP",
+        MSCCommand.Resume => "RESUME",
+        MSCCommand.TimedGo => "TIMED GO",
+        MSCCommand.Load => "LOAD",
+        MSCCommand.Set => "SET",
+        MSCCommand.Fire => "FIRE MACRO",
+        MSCCommand.AllOff => "ALL OFF / PANIC",
+        MSCCommand.Restore => "RESTORE",
+        MSCCommand.Reset => "RESET",
+        MSCCommand.GoOff => "GO OFF",
+        MSCCommand.GoJam => "GO JAM",
+        MSCCommand.StandbyPlus => "STANDBY +",
+        _ => "STANDBY -",
+    };
+
+    public static string Icon(this MSCCommand c) => c switch
+    {
+        MSCCommand.Go => "play.fill",
+        MSCCommand.Stop => "stop.fill",
+        MSCCommand.Resume => "playpause.fill",
+        MSCCommand.TimedGo => "timer",
+        MSCCommand.Load => "arrow.down.doc.fill",
+        MSCCommand.Set => "slider.horizontal.3",
+        MSCCommand.Fire => "flame.fill",
+        MSCCommand.AllOff => "exclamationmark.octagon.fill",
+        MSCCommand.Restore => "arrow.uturn.backward",
+        MSCCommand.Reset => "arrow.clockwise",
+        MSCCommand.GoOff => "xmark.circle",
+        MSCCommand.GoJam => "bolt.horizontal.fill",
+        MSCCommand.StandbyPlus => "plus.circle.fill",
+        _ => "minus.circle.fill",
+    };
+
+    public static MSCCommand FromByte(byte b) => Enum.IsDefined(typeof(MSCCommand), b) ? (MSCCommand)b : MSCCommand.Go;
 }
 
 public enum MSCCommandFormat : byte
 {
-    [Raw("Lighting (General)")] LightingGeneral = 0x01,
-    [Raw("Moving Lights")] MovingLights = 0x02,
-    [Raw("Color Changers")] ColorChangers = 0x03,
-    [Raw("Sound (General)")] SoundGeneral = 0x10,
-    [Raw("Sound Playback")] SoundPlayback = 0x11,
-    [Raw("Sound FX")] SoundEffects = 0x12,
-    [Raw("Machinery")] Machinery = 0x20,
-    [Raw("Video (General)")] VideoGeneral = 0x30,
-    [Raw("Projection")] Projection = 0x40,
-    [Raw("Process Control")] ProcessControl = 0x50,
-    [Raw("Pyrotechnics")] Pyro = 0x60,
-    [Raw("All Types (Universal Broadcast)")] AllTypes = 0x7F,
+    LightingGeneral = 0x01, MovingLights = 0x02, ColorChangers = 0x03, SoundGeneral = 0x10, SoundPlayback = 0x11,
+    SoundEffects = 0x12, Machinery = 0x20, VideoGeneral = 0x30, Projection = 0x40, ProcessControl = 0x50, Pyro = 0x60, AllTypes = 0x7F,
 }
 
-public enum MIDIVelocityCurve
+public static class MSCCommandFormatExt
 {
-    [Raw("LINEAR")] Linear,
-    [Raw("SOFT")] Soft,
-    [Raw("HARD")] Hard,
-    [Raw("MAX 127")] Fixed127,
-}
-
-public static class VelocityCurveExtensions
-{
-    public static int Transform(this MIDIVelocityCurve curve, int v)
+    public static string Label(this MSCCommandFormat f) => f switch
     {
-        if (v <= 0) return 0;
+        MSCCommandFormat.LightingGeneral => "Lighting (General)",
+        MSCCommandFormat.MovingLights => "Moving Lights",
+        MSCCommandFormat.ColorChangers => "Color Changers",
+        MSCCommandFormat.SoundGeneral => "Sound (General)",
+        MSCCommandFormat.SoundPlayback => "Sound Playback",
+        MSCCommandFormat.SoundEffects => "Sound FX",
+        MSCCommandFormat.Machinery => "Machinery",
+        MSCCommandFormat.VideoGeneral => "Video (General)",
+        MSCCommandFormat.Projection => "Projection",
+        MSCCommandFormat.ProcessControl => "Process Control",
+        MSCCommandFormat.Pyro => "Pyrotechnics",
+        _ => "All Types (Universal Broadcast)",
+    };
+
+    public static MSCCommandFormat FromByte(byte b) => Enum.IsDefined(typeof(MSCCommandFormat), b) ? (MSCCommandFormat)b : MSCCommandFormat.AllTypes;
+}
+
+public enum MIDIVelocityCurve { [Raw("LINEAR")] Linear, [Raw("SOFT")] Soft, [Raw("HARD")] Hard, [Raw("MAX 127")] Fixed127 }
+
+public static class MIDIVelocityCurveExt
+{
+    public static byte Transform(this MIDIVelocityCurve c, byte v)
+    {
+        if (v == 0) return 0;
         var norm = v / 127.0;
-        return curve switch
+        return c switch
         {
-            MIDIVelocityCurve.Soft => Math.Clamp((int)Math.Round(Math.Pow(norm, 1.65) * 127.0), 0, 127),
-            MIDIVelocityCurve.Hard => Math.Clamp((int)Math.Round(Math.Pow(norm, 0.55) * 127.0), 0, 127),
-            MIDIVelocityCurve.Fixed127 => 127,
-            _ => v,
+            MIDIVelocityCurve.Linear => v,
+            MIDIVelocityCurve.Soft => (byte)Math.Clamp((int)Math.Round(Math.Pow(norm, 1.65) * 127.0, MidpointRounding.AwayFromZero), 0, 255),
+            MIDIVelocityCurve.Hard => (byte)Math.Clamp((int)Math.Round(Math.Pow(norm, 0.55) * 127.0, MidpointRounding.AwayFromZero), 0, 255),
+            _ => 127,
         };
     }
 }
 
-public enum CustomFXLoopMode
-{
-    [Raw("LOOP")] Loop,
-    [Raw("BOUNCE")] PingPong,
-    [Raw("1-SHOT")] OneShot,
-}
+public enum CustomFXLoopMode { [Raw("LOOP")] Loop, [Raw("BOUNCE")] PingPong, [Raw("1-SHOT")] OneShot }
 
 public enum CustomWaveShape
 {
@@ -292,4 +341,18 @@ public enum ReactiveKeyFXMode
     [Raw("METEOR DROP")] MeteorRain,
     [Raw("ARC LIGHTNING")] ArcLightning,
     [Raw("OFF")] Off,
+}
+
+public static class ReactiveKeyFXModeExt
+{
+    public static string Icon(this ReactiveKeyFXMode m) => m switch
+    {
+        ReactiveKeyFXMode.Ripple => "dot.radiowaves.left.and.right",
+        ReactiveKeyFXMode.CrossLaser => "scope",
+        ReactiveKeyFXMode.Supernova => "sun.max.fill",
+        ReactiveKeyFXMode.HeatTrail => "flame.fill",
+        ReactiveKeyFXMode.MeteorRain => "cloud.bolt.rain.fill",
+        ReactiveKeyFXMode.ArcLightning => "bolt.fill",
+        _ => "poweroff",
+    };
 }

@@ -2,91 +2,82 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Shapes;
-using BitchManager.Core;
 using BitchManager.Engine;
 using BitchManager.Models;
-using BitchManager.UI.Modules;
-using static BitchManager.UI.Ui;
 
 namespace BitchManager.UI;
 
-/// <summary>Module cards: header controls, resize bar, rearrange mode, spotlight and floating bodies.</summary>
+/// <summary>Module frames: header controls, the card container with its resize bar, drop targets, placeholders.</summary>
 public static class ModuleChrome
 {
     private const string DragFormat = "BitchManager.Module";
 
-    public static string IconName(StudioModuleID m) => m switch
-    {
-        StudioModuleID.MidiRouter => "point.3.connected.trianglepath.dotted",
-        StudioModuleID.MemorySlots => "memorychip.fill",
-        StudioModuleID.CustomFXStudio => "wand.and.stars",
-        StudioModuleID.ReactiveKeyFX => "waveform.circle.fill",
-        _ => "dot.radiowaves.left.and.right",
-    };
+    /// <summary>
+    /// The card the current drag last entered. WPF raises DragEnter again for every child element the pointer crosses
+    /// (and for the rebuilt cards after each live reorder), while SwiftUI's dropEntered fires once per card; without
+    /// this, repeated ReorderModuleLive calls on the same target swap the two modules back and forth.
+    /// </summary>
+    private static StudioModuleID? _lastDragTarget;
 
-    public static Size IdealWindowSize(StudioModuleID m) => m switch
+    private static void RunModuleDrag(BitchBoyEngine e, DependencyObject source, StudioModuleID m)
     {
-        StudioModuleID.MidiRouter => new Size(375, 490),
-        StudioModuleID.MemorySlots => new Size(375, 285),
-        StudioModuleID.CustomFXStudio => new Size(375, 520),
-        StudioModuleID.ReactiveKeyFX => new Size(375, 265),
-        _ => new Size(420, 560),
-    };
-
-    public static UIElement Content(BitchBoyEngine e, StudioModuleID m, bool spotlight) => m switch
-    {
-        StudioModuleID.MidiRouter => MidiRouterPanel.Build(e, spotlight),
-        StudioModuleID.MemorySlots => MemorySlotsPanel.Build(e, spotlight),
-        StudioModuleID.CustomFXStudio => CustomFXPanel.Build(e, spotlight),
-        StudioModuleID.ReactiveKeyFX => ReactiveFXPanel.Build(e, spotlight),
-        _ => ShowControlPanel.Build(e, spotlight),
-    };
-
-    private static readonly string[] ThemeProps = [nameof(BitchBoyEngine.CurrentTheme), nameof(BitchBoyEngine.ActiveCustomTheme)];
-
-    /// <summary>Text in the theme's header colour that follows theme changes.</summary>
-    public static TextBlock HeaderText(BitchBoyEngine e, string text, double size)
-    {
-        var t = T(text, size, e.Palette.HeaderText);
-        t.Observe(e, () => t.Foreground = B(e.Palette.HeaderText), ThemeProps);
-        return t;
+        e.DraggingModule = m;
+        _lastDragTarget = null;
+        try
+        {
+            DragDrop.DoDragDrop(source, new DataObject(DragFormat, m.RawValue()), DragDropEffects.Move);
+        }
+        finally
+        {
+            _lastDragTarget = null;
+            e.CommitModuleDrag();
+        }
     }
 
-    /// <summary>Text in the theme accent colour that follows theme changes.</summary>
-    public static TextBlock AccentText(BitchBoyEngine e, string text, double size, FontWeight? weight = null)
+    public static FrameworkElement HeaderControls(ModuleContext ctx)
     {
-        var t = T(text, size, e.Palette.Accent, weight);
-        t.Observe(e, () => t.Foreground = B(e.Palette.Accent), ThemeProps);
-        return t;
-    }
+        var e = ctx.Engine;
+        var m = ctx.Module;
+        var accent = ctx.Accent;
+        var row = Ui.H(3);
 
-    /// <summary>The standard panel title row: icon, title, status, then the module header controls.</summary>
-    public static UIElement Header(BitchBoyEngine e, StudioModuleID m, UIElement icon, string title, UIElement? status = null)
-    {
-        var titleRow = H(5, icon, HeaderText(e, title, 8.5), Spacer(2), status);
-        var tap = new Clickable(() => e.ToggleSpotlightModule(m), 1.0) { Child = titleRow };
-        var row = H(5, tap.Fill(), HeaderControls(e, m));
-        return Box(row, White.Op(0.04), 6, 6, 4);
-    }
+        if (!m.IsHardwareModule() && !e.DetachedModules.Contains(m) && e.SpotlightModule != m)
+        {
+            var handle = Ui.Box(Ui.Icon("line.3.horizontal", 12, Pal.White(0.6)), Pal.White(1, 0.06), 5, null, 1, null, 24, 22);
+            handle.Cursor = Cursors.SizeAll;
+            handle.Tip("Drag to move this module to another position or column");
+            handle.MouseMove += (_, ev) =>
+            {
+                if (ev.LeftButton != MouseButtonState.Pressed) return;
+                RunModuleDrag(e, handle, m);
+            };
+            row.Children.Add(handle);
+        }
 
-    public static UIElement HeaderControls(BitchBoyEngine e, StudioModuleID m)
-    {
-        var accent = e.Palette.Accent;
-        var row = H(3);
-        row.Add(Btn(H(2, Icon("arrow.up.and.down", 6.5, accent), T(e.ModuleSizePresetLabel(m), 6, accent)),
-            () => e.CycleModuleSizePreset(m), accent.Op(0.18), 3.5, 4, 2.5));
-        if (e.CurrentZone(m) == ModuleZone.BottomRack && !e.DetachedModules.Contains(m))
-            row.Add(Btn(H(2, Icon("arrow.left.and.right", 6.5, Gold), T(e.ModuleWidthPresetLabel(m), 6, Gold)),
-                () => e.CycleModuleWidthPreset(m), Gold.Op(0.18), 3.5, 4, 2.5));
-        row.Add(MenuBtn(Icon("square.split.bottomrightquarter", 7.5, W(0.85)).Size(16, 16), () => PlacementMenu(e, m), White.Op(0.1), 4, 0, 0));
+        row.Children.Add(Ui.Btn(Ui.Box(Ui.H(2.5, Ui.Icon("arrow.up.and.down", 12, accent), Ui.TB(e.ModuleSizePresetLabel(m), 12, accent)),
+                accent.WithOpacity(0.18), 3.5, accent.WithOpacity(0.4), 0.8, Ui.Pad(6, 0), null, 22),
+            () => e.CycleModuleSizePreset(m), "Cycle Height: Compact (210) / Standard (340) / Expanded (480)"));
+
+        if (e.CurrentZone(m) == ModuleZone.BottomRack)
+        {
+            row.Children.Add(Ui.Btn(Ui.Box(Ui.H(2.5, Ui.Icon("arrow.left.and.right", 12, Pal.SystemYellow), Ui.TB(e.ModuleWidthPresetLabel(m), 12, Pal.SystemYellow)),
+                    Pal.SystemYellow.WithOpacity(0.18), 3.5, Pal.SystemYellow.WithOpacity(0.4), 0.8, Ui.Pad(6, 0), null, 22),
+                () => e.CycleModuleWidthPreset(m), "Cycle Width in Rack: Compact / Half / Wide / Full Console"));
+        }
+
+        row.Children.Add(Ui.MenuButton(Ui.Box(Ui.Icon("square.split.bottomrightquarter", 12, Pal.White(0.9)), Pal.White(1, 0.1), 3.5, null, 1, null, 22, 22),
+            () => PlacementMenu(e, m), "Move or Resize Module"));
+
         var spot = e.SpotlightModule == m;
-        row.Add(Btn(Icon(spot ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 7.5, spot ? Black : accent).Size(16, 16),
-            () => e.ToggleSpotlightModule(m), spot ? accent : White.Op(0.1), 4, 0, 0));
-        if (!e.DetachedModules.Contains(m))
-            row.Add(Btn(Icon("macwindow.badge.plus", 7.5, W(0.85)).Size(16, 16), () => e.PopOutModuleToWindow(m), White.Op(0.1), 4, 0, 0)
-                .Tip("Pop out into a floating window"));
+        row.Children.Add(Ui.Btn(Ui.Box(Ui.Icon(spot ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 12, spot ? Colors.White : accent),
+                spot ? accent : Pal.White(1, 0.1), 3.5, null, 1, null, 22, 22),
+            () => e.ToggleSpotlightModule(m), "Center Module on Screen with Blurred Background"));
+
+        if (!ctx.IsStandalone)
+        {
+            row.Children.Add(Ui.Btn(Ui.Box(Ui.Icon("macwindow.badge.plus", 13, Pal.White(0.9)), Pal.White(1, 0.12), 4.5, null, 1, null, 28, 22),
+                () => e.PopOutModuleToWindow(m), "Pop Out Module Into Its Own Window"));
+        }
         return row;
     }
 
@@ -94,291 +85,271 @@ public static class ModuleChrome
     {
         var list = new List<MenuEntry>
         {
-            MenuEntry.Label("PLACEMENT ZONE"),
-            new("Left Wing", () => e.MoveModuleToZone(m, ModuleZone.LeftWing)),
-            new("Right Wing", () => e.MoveModuleToZone(m, ModuleZone.RightWing)),
-            new("Bottom Console Rack", () => e.MoveModuleToZone(m, ModuleZone.BottomRack)),
-            MenuEntry.Sep,
-            new("Pop Out into Floating Window", () => e.PopOutModuleToWindow(m)),
-            new("Center in Spotlight", () => e.ToggleSpotlightModule(m)),
-            MenuEntry.Sep,
-            MenuEntry.Label("REORDER IN ZONE"),
-            new("Move Up / Left", () => e.MoveModuleWithinZone(m, -1)),
-            new("Move Down / Right", () => e.MoveModuleWithinZone(m, 1)),
-            MenuEntry.Sep,
-            MenuEntry.Label("HEIGHT PRESETS"),
-            new("Compact (210 px)", () => e.SetModuleHeight(m, 210)),
-            new("Standard (340 px)", () => e.SetModuleHeight(m, 340)),
-            new("Tall (480 px)", () => e.SetModuleHeight(m, 480)),
-            new("Reset to Default", () => e.ResetModuleHeight(m)),
+            MenuEntry.Header("Placement Zone"),
+            MenuEntry.Item("Left Wing", () => e.MoveModuleToZone(m, ModuleZone.LeftWing), "sidebar.left"),
+            MenuEntry.Item("Right Wing", () => e.MoveModuleToZone(m, ModuleZone.RightWing), "sidebar.right"),
+            MenuEntry.Item("Bottom Console Rack", () => e.MoveModuleToZone(m, ModuleZone.BottomRack), "rectangle.bottomthird.inset.filled"),
+            MenuEntry.Separator(),
+            MenuEntry.Item("Pop Out into Floating Window", () => e.PopOutModuleToWindow(m), "macwindow.badge.plus"),
+            MenuEntry.Item("Center in Spotlight", () => e.ToggleSpotlightModule(m), "arrow.up.left.and.arrow.down.right"),
+            MenuEntry.Separator(),
+            MenuEntry.Header("Reorder in Zone"),
+            MenuEntry.Item("Move Up / Left", () => e.MoveModuleWithinZone(m, -1), "arrow.up"),
+            MenuEntry.Item("Move Down / Right", () => e.MoveModuleWithinZone(m, 1), "arrow.down"),
+            MenuEntry.Separator(),
+            MenuEntry.Header("Height Presets"),
+            MenuEntry.Item("Compact (210 px)", () => e.SetModuleHeight(m, 210, true)),
+            MenuEntry.Item("Standard (340 px)", () => e.SetModuleHeight(m, 340, true)),
+            MenuEntry.Item("Expanded (480 px)", () => e.SetModuleHeight(m, 480, true)),
+            MenuEntry.Item("Reset to Default", () => e.ResetModuleHeight(m)),
         };
         if (e.CurrentZone(m) == ModuleZone.BottomRack)
         {
-            list.Add(MenuEntry.Sep);
-            list.Add(MenuEntry.Label("WIDTH PRESETS (BOTTOM RACK)"));
-            list.Add(new("Compact (320 px)", () => e.SetModuleWidth(m, 320)));
-            list.Add(new("Half Rack (435 px)", () => e.SetModuleWidth(m, 435)));
-            list.Add(new("Wide (620 px)", () => e.SetModuleWidth(m, 620)));
-            list.Add(new("Full Console (894 px)", () => e.SetModuleWidth(m, 894)));
+            list.Add(MenuEntry.Separator());
+            list.Add(MenuEntry.Header("Width Presets (Bottom Rack)"));
+            list.Add(MenuEntry.Item("Compact (320 px)", () => e.SetModuleWidth(m, 320, true)));
+            list.Add(MenuEntry.Item("Half Rack (435 px)", () => e.SetModuleWidth(m, 435, true)));
+            list.Add(MenuEntry.Item("Wide (620 px)", () => e.SetModuleWidth(m, 620, true)));
+            list.Add(MenuEntry.Item("Full Console (894 px)", () => e.SetModuleWidth(m, 894, true)));
         }
         return list;
     }
 
-    /// <summary>A tab button as used along the top of each studio panel.</summary>
-    public static Clickable Tab(BitchBoyEngine e, string title, bool active, Action onClick)
-        => TextBtn(title, 7, active ? Black : W(0.78), active ? e.Palette.Accent : White.Op(0.08), onClick, 5, 4, 5).Fill();
-
-    /// <summary>The rounded, outlined frame around a panel (none in spotlight mode).</summary>
-    public static Border Frame(UIElement header, UIElement? tabs, UIElement body, bool spotlight, Color stroke, double bgOpacity = 0.42)
+    public static IEnumerable<MenuEntry> ModuleContextMenu(BitchBoyEngine e, StudioModuleID m) => new[]
     {
-        var dock = new DockPanel { LastChildFill = true };
-        if (!spotlight)
+        MenuEntry.Sub("Move Module To...", new[]
         {
-            DockPanel.SetDock(header, Dock.Top);
-            dock.Children.Add(header);
-        }
-        if (tabs != null)
+            MenuEntry.Item("Left Wing", () => e.MoveModuleToZone(m, ModuleZone.LeftWing)),
+            MenuEntry.Item("Right Wing", () => e.MoveModuleToZone(m, ModuleZone.RightWing)),
+            MenuEntry.Item("Bottom Console Rack", () => e.MoveModuleToZone(m, ModuleZone.BottomRack)),
+            MenuEntry.Item("Floating Window", () => e.PopOutModuleToWindow(m)),
+        }),
+        MenuEntry.Sub("Module Height...", new[]
         {
-            var t = new Border { Child = tabs, Margin = new Thickness(0, spotlight ? 0 : 7, 0, 7) };
-            DockPanel.SetDock(t, Dock.Top);
-            dock.Children.Add(t);
-        }
-        dock.Children.Add(Scroll(body));
-        return new Border
-        {
-            Child = dock,
-            Padding = new Thickness(spotlight ? 14 : 8),
-            CornerRadius = new CornerRadius(12),
-            Background = B(spotlight ? Clear : Black.Op(bgOpacity)),
-            BorderBrush = B(spotlight ? Clear : stroke),
-            BorderThickness = new Thickness(spotlight ? 0 : 1.2),
-        };
-    }
+            MenuEntry.Item("Compact (210 px)", () => e.SetModuleHeight(m, 210, true)),
+            MenuEntry.Item("Standard (340 px)", () => e.SetModuleHeight(m, 340, true)),
+            MenuEntry.Item("Tall (480 px)", () => e.SetModuleHeight(m, 480, true)),
+            MenuEntry.Item("Reset to Default", () => e.ResetModuleHeight(m)),
+        }),
+        MenuEntry.Separator(),
+        MenuEntry.Item("Center Module on Screen (Blur Background)", () => e.ToggleSpotlightModule(m), "arrow.up.left.and.arrow.down.right"),
+        MenuEntry.Item("Open Module in Own Window", () => e.PopOutModuleToWindow(m), "macwindow.badge.plus"),
+        MenuEntry.Separator(),
+        MenuEntry.Item(e.IsRearrangingModules ? "Lock Module Layout" : "Rearrange Modules & Spaces", e.ToggleRearrangeModulesMode, "square.grid.2x2.fill"),
+        MenuEntry.Item("Reset Module Positions to Default", e.ResetModuleLayout, "arrow.counterclockwise"),
+    };
 
-    // ------------------------------------------------------------------------
-    // Container in a wing / rack
-    // ------------------------------------------------------------------------
-    public static FrameworkElement Container(BitchBoyEngine e, StudioModuleID m, ModuleZone zone)
+    /// <summary>Swift dynamicModuleContainer: the card that hosts a module in a wing or the bottom rack.</summary>
+    public static FrameworkElement Container(BitchBoyEngine e, IConsoleHost host, StudioModuleID mod, ModuleZone zone, double cardWidth)
     {
-        var outer = V(3);
-        if (e.IsRearrangingModules) outer.Add(RearrangeBar(e, m, zone));
+        var isDetached = e.DetachedModules.Contains(mod);
+        var targetHeight = e.ModuleHeight(mod);
+        var stack = Ui.VFill(0);
+        if (e.IsRearrangingModules) stack.Children.Add(RearrangeActionBar(e, mod, zone).Margin(new Thickness(0, 0, 0, 3)));
 
-        if (e.DetachedModules.Contains(m))
+        if (isDetached)
         {
-            outer.Add(DetachedPlaceholder(e, m));
+            stack.Children.Add(DetachedPlaceholder(e, mod));
         }
         else
         {
-            var height = e.ModuleHeight(m);
-            var dock = new DockPanel { LastChildFill = true };
-            var resize = ResizeBar(e, m, height, zone);
-            DockPanel.SetDock(resize, Dock.Bottom);
-            dock.Children.Add(resize);
-            dock.Children.Add(Content(e, m, false));
+            var ctx = new ModuleContext { Engine = e, Module = mod, Host = host };
+            var content = ModuleViews.Build(ctx);
+            content.Anchor(mod.AnchorID());
+            var grid = new Grid { Height = targetHeight, ClipToBounds = true };
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var contentHost = new Border { Child = content, ClipToBounds = true };
+            grid.Children.Add(contentHost);
+            var bar = ResizeHandleBar(e, mod, zone, grid);
+            Grid.SetRow(bar, 1);
+            grid.Children.Add(bar);
             var card = new Border
             {
-                Child = dock,
-                Height = height,
-                CornerRadius = new CornerRadius(12),
+                Child = grid,
+                Background = Pal.White(1, 0.035).Brush(),
+                CornerRadius = new CornerRadius(10),
                 ClipToBounds = true,
             };
-            if (e.IsRearrangingModules)
+            var outline = new Border
             {
-                var g = new Grid { Height = height };
-                g.Children.Add(card);
-                g.Children.Add(new Rectangle
-                {
-                    Stroke = B(Gold), StrokeThickness = 1.8, StrokeDashArray = [6 / 1.8, 4 / 1.8],
-                    RadiusX = 12, RadiusY = 12, IsHitTestVisible = false,
-                });
-                outer.Add(g);
-            }
-            else outer.Add(card);
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1),
+                IsHitTestVisible = false,
+                BorderBrush = (e.IsRearrangingModules ? Pal.SystemAccent.WithOpacity(0.8) : Pal.White(1, 0.08)).Brush(),
+            };
+            stack.Children.Add(Ui.ZStack(card, e.IsRearrangingModules ? DashedOutline(Pal.SystemAccent.WithOpacity(0.8), 10, 1, 5, 4) : outline));
         }
 
+        var root = new Border { Child = stack, Width = cardWidth, ClipToBounds = true, Background = Brushes.Transparent };
+        root.WithContextMenu(() => ModuleContextMenu(e, mod));
+        root.AllowDrop = true;
+        root.DragEnter += (_, ev) =>
+        {
+            if (e.DraggingModule is { } dragged && _lastDragTarget != mod)
+            {
+                _lastDragTarget = mod;
+                e.ReorderModuleLive(dragged, mod);
+            }
+            ev.Effects = DragDropEffects.Move;
+            ev.Handled = true;
+        };
+        root.DragOver += (_, ev) =>
+        {
+            ev.Effects = e.DraggingModule != null ? DragDropEffects.Move : DragDropEffects.None;
+            ev.Handled = true;
+        };
+        root.Drop += (_, ev) =>
+        {
+            e.CommitModuleDrag();
+            ev.Handled = true;
+        };
         if (e.IsRearrangingModules)
         {
-            var rot = new RotateTransform(0);
-            outer.RenderTransformOrigin = new Point(0.5, 0.5);
-            outer.RenderTransform = rot;
-            var jiggle = new DoubleAnimation(-1.1, 1.1, TimeSpan.FromMilliseconds(130)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
-            rot.BeginAnimation(RotateTransform.AngleProperty, jiggle);
-
-            outer.PreviewMouseMove += (_, ev) =>
+            Point? down = null;
+            root.PreviewMouseLeftButtonDown += (_, ev) => down = ev.GetPosition(root);
+            root.PreviewMouseMove += (_, ev) =>
             {
-                if (ev.LeftButton != MouseButtonState.Pressed || ev.OriginalSource is TextBox) return;
-                DragDrop.DoDragDrop(outer, new DataObject(DragFormat, m.RawValue()), DragDropEffects.Move);
+                if (down is not { } d || ev.LeftButton != MouseButtonState.Pressed) return;
+                var p = ev.GetPosition(root);
+                if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
+                down = null;
+                RunModuleDrag(e, root, mod);
             };
-            outer.AllowDrop = true;
-            outer.Drop += (_, ev) =>
-            {
-                if (TryGetDragged(ev, out var dragged)) e.SwapModules(dragged, m);
-                ev.Handled = true;
-            };
+            root.PreviewMouseLeftButtonUp += (_, _) => down = null;
         }
-        return outer;
+        return root;
     }
 
-    private static bool TryGetDragged(DragEventArgs ev, out StudioModuleID m)
+    /// <summary>Makes a panel accept a module dropped into a zone (Swift ZoneDropDelegate).</summary>
+    public static void MakeZoneDropTarget(UIElement el, BitchBoyEngine e, ModuleZone zone)
     {
-        m = default;
-        return ev.Data.GetData(DragFormat) is string raw && Raw.TryParse(raw, out m);
-    }
-
-    public static void MakeZoneDrop(BitchBoyEngine e, UIElement target, ModuleZone zone)
-    {
-        target.AllowDrop = true;
-        target.Drop += (_, ev) =>
+        el.AllowDrop = true;
+        el.DragOver += (_, ev) =>
         {
-            if (!ev.Handled && TryGetDragged(ev, out var dragged)) e.MoveModuleToZone(dragged, zone);
+            ev.Effects = e.DraggingModule != null ? DragDropEffects.Move : DragDropEffects.None;
+        };
+        el.Drop += (_, ev) =>
+        {
+            if (ev.Handled) return;
+            if (e.DraggingModule is { } dragged && !dragged.IsHardwareModule() && e.CurrentZone(dragged) != zone)
+                e.MoveModuleToZone(dragged, zone);
+            e.CommitModuleDrag();
             ev.Handled = true;
         };
     }
 
-    public static FrameworkElement DropTarget(BitchBoyEngine e, ModuleZone zone)
+    private static FrameworkElement ResizeHandleBar(BitchBoyEngine e, StudioModuleID mod, ModuleZone zone, Grid card)
     {
-        var content = V(4,
-            Icon("plus.circle.dashed", 14, Gold.Op(0.7)),
-            T($"+ PLACE MODULE IN {zone.RawValue()}", 6.5, Gold).Align(HorizontalAlignment.Center));
-        var g = new Grid { MinHeight = 56 };
-        g.Children.Add(new Rectangle { Fill = B(Black.Op(0.28)), Stroke = B(Gold.Op(0.65)), StrokeThickness = 1.2, StrokeDashArray = [5 / 1.2, 4 / 1.2], RadiusX = 10, RadiusY = 10 });
-        content.VerticalAlignment = VerticalAlignment.Center;
-        g.Children.Add(content);
-        var btn = MenuBtn(g, () => Enum.GetValues<StudioModuleID>().Where(m => e.CurrentZone(m) != zone)
-            .Select(m => new MenuEntry($"Move {m.RawValue()} here", () => e.MoveModuleToZone(m, zone))), Clear, 10, 0, 0);
-        MakeZoneDrop(e, btn, zone);
-        return btn;
-    }
-
-    private static UIElement RearrangeBar(BitchBoyEngine e, StudioModuleID m, ModuleZone zone)
-    {
-        Clickable ZoneBtn(string text, ModuleZone z) =>
-            TextBtn(text, 5.5, zone == z ? Black : White, zone == z ? Gold : White.Op(0.12), () => e.MoveModuleToZone(m, z), 3, 3.5, 1.5);
-        var row = H(3,
-            Icon("hand.draw.fill", 7, C(0.96, 0.78, 0.22)),
-            T("MOVE:", 5.5, C(0.96, 0.78, 0.22)),
-            Spacer(2),
-            ZoneBtn("⇦ LW", ModuleZone.LeftWing),
-            ZoneBtn("⇨ RW", ModuleZone.RightWing),
-            ZoneBtn("⇩ RACK", ModuleZone.BottomRack),
-            Btn(Icon("macwindow.badge.plus", 6.5, e.Palette.Accent), () => e.PopOutModuleToWindow(m), e.Palette.Accent.Op(0.28), 3, 3.5, 1.5));
-        return Box(row, Black.Op(0.78), 5, 5, 2.5, Gold, 0.8);
-    }
-
-    private static UIElement ResizeBar(BitchBoyEngine e, StudioModuleID m, double height, ModuleZone zone)
-    {
-        var accent = e.Palette.Accent;
-        var row = H(4,
-            T("↕ RESIZE", 5.5, W(0.45)),
-            Spacer(),
-            new Border { Width = 28, Height = 3, CornerRadius = new CornerRadius(1.5), Background = B(White.Op(0.22)) },
-            Spacer());
-        if (zone == ModuleZone.BottomRack)
-            row.Add(TextBtn($"WIDTH: {e.ModuleWidthPresetLabel(m)}", 5.5, Gold, White.Op(0.12), () => e.CycleModuleWidthPreset(m), 2, 4, 1));
-        var px = T($"{(int)height}PX", 5.5, accent.Op(0.85), FontWeights.Bold);
-        row.Add(px);
-        row.Add(Icon("arrow.up.left.and.arrow.down.right", 6.5, accent.Op(0.8)));
-        var bar = new Border { Child = row, Padding = new Thickness(8, 3, 8, 3), Background = B(Black.Op(0.75)), Cursor = Cursors.SizeNS };
-
-        // Drag to resize; the card is resized live and the console relayouts when the drag ends.
-        double startY = 0, startH = height;
-        FrameworkElement? card = null;
+        var accent = e.CurrentTheme.AccentPrimary();
+        var heightLabel = Ui.TB($"{(int)e.ModuleHeight(mod)} px", 12, accent.WithOpacity(0.95));
+        var row = Ui.H(4,
+            Ui.TB("↕ Resize", 12, Pal.White(0.7)),
+            Ui.Spacer(),
+            new Border { Width = 28, Height = 3, CornerRadius = new CornerRadius(1.5), Background = Pal.White(1, 0.22).Brush() },
+            Ui.Spacer(),
+            zone == ModuleZone.BottomRack
+                ? Ui.Btn(Ui.Box(Ui.TB($"Width: {e.ModuleWidthPresetLabel(mod)}", 12, Pal.SystemYellow), Pal.White(1, 0.14), 3, null, 1, Ui.Pad(5, 1.5)),
+                    () => e.CycleModuleWidthPreset(mod), "Cycle width preset in Bottom Rack (Compact / Half / Wide / Full)")
+                : null,
+            heightLabel,
+            Ui.Icon("arrow.up.left.and.arrow.down.right", 12, accent));
+        var bar = Ui.Box(row, Pal.White(0, 0.75), 0, null, 1, Ui.Pad(8, 3));
+        bar.Cursor = Cursors.SizeNS;
+        bar.Tip("Drag vertically to dynamically resize module. Double-click to cycle presets (Compact / Standard / Tall).");
+        double startY = 0, startH = 0;
+        var dragging = false;
         bar.MouseLeftButtonDown += (_, ev) =>
         {
-            if (ev.ClickCount == 2) { e.CycleModuleSizePreset(m); ev.Handled = true; return; }
+            if (ev.ClickCount == 2)
+            {
+                e.CycleModuleSizePreset(mod);
+                ev.Handled = true;
+                return;
+            }
+            dragging = true;
             startY = ev.GetPosition(null).Y;
-            startH = height;
-            card = FindCard(bar);
+            startH = card.Height;
             bar.CaptureMouse();
             ev.Handled = true;
         };
         bar.MouseMove += (_, ev) =>
         {
-            if (!bar.IsMouseCaptured || card == null) return;
-            var scale = card.ActualHeight > 0 && card.RenderSize.Height > 0 ? GetScale(card) : 1.0;
-            var nh = Math.Clamp(startH + (ev.GetPosition(null).Y - startY) / scale, 160, 650);
-            card.Height = nh;
-            px.Text = $"{(int)nh}PX";
+            if (!dragging) return;
+            var scale = e.LastComputedFitScale > 0 ? e.LastComputedFitScale : 1;
+            var h = Math.Round(Math.Clamp(startH + (ev.GetPosition(null).Y - startY) / scale, 160, 650));
+            card.Height = h;
+            heightLabel.Text = $"{(int)h} px";
         };
-        bar.MouseLeftButtonUp += (_, _) =>
+        void EndResize()
         {
-            if (!bar.IsMouseCaptured) return;
+            if (!dragging) return;
+            dragging = false;
             bar.ReleaseMouseCapture();
-            if (card != null) e.SetModuleHeight(m, card.Height);
-        };
+            e.SetModuleHeight(mod, card.Height, true);
+        }
+        bar.MouseLeftButtonUp += (_, _) => EndResize();
+        // Capture can be taken away mid-drag (Alt+Tab, another window); commit instead of resizing on plain hover later.
+        bar.LostMouseCapture += (_, _) => EndResize();
         return bar;
     }
 
-    private static FrameworkElement? FindCard(DependencyObject d)
+    private static FrameworkElement RearrangeActionBar(BitchBoyEngine e, StudioModuleID mod, ModuleZone current)
     {
-        var p = VisualTreeHelper.GetParent(d);
-        while (p != null)
-        {
-            if (p is Border { CornerRadius.TopLeft: 12, ClipToBounds: true } b) return b;
-            p = VisualTreeHelper.GetParent(p);
-        }
-        return null;
+        Button ZoneBtn(string t, ModuleZone z) => Ui.Btn(Ui.Box(Ui.TB(t, 12, current == z ? Colors.Black : Colors.White),
+            current == z ? Pal.SystemYellow : Pal.White(1, 0.12), 3, null, 1, Ui.Pad(4.5, 2)), () => e.MoveModuleToZone(mod, z));
+        var accent = e.CurrentTheme.AccentPrimary();
+        var row = Ui.H(3,
+            Ui.Icon("hand.draw.fill", 12, Pal.SystemYellow),
+            Ui.TB("Move:", 12, Pal.SystemYellow),
+            Ui.Spacer(2),
+            ZoneBtn("⇦ LW", ModuleZone.LeftWing),
+            ZoneBtn("⇨ RW", ModuleZone.RightWing),
+            ZoneBtn("⇩ Rack", ModuleZone.BottomRack),
+            Ui.Btn(Ui.Box(Ui.Icon("macwindow.badge.plus", 12, accent), accent.WithOpacity(0.28), 3.5, null, 1, Ui.Pad(6, 3.5)), () => e.PopOutModuleToWindow(mod)));
+        return Ui.Box(row, Pal.White(0, 0.78), 5, Pal.SystemYellow, 0.8, Ui.Pad(5, 2.5));
     }
 
-    private static double GetScale(Visual v)
+    public static FrameworkElement DropTargetCard(BitchBoyEngine e, ModuleZone zone)
     {
-        try
+        var col = Ui.V(4,
+            Ui.Icon("plus.circle.dashed", 15, Pal.SystemYellow),
+            Ui.TB($"+ Expansion Slot: {zone.DisplayName()}", 12, Pal.SystemYellow),
+            Ui.T("Drag module here or tap ⇦ LW / ⇨ RW / ⇩ RACK on any card", 12, null, Pal.White(1, 0.6)));
+        var box = Ui.Box(col, Pal.SystemYellow.WithOpacity(0.06), 10, null, 1, Ui.Pad(10, 16));
+        var g = Ui.ZStack(box, DashedOutline(Pal.SystemYellow.WithOpacity(0.75), 10, 1.4, 6, 4));
+        var b = Ui.Btn(g, () =>
         {
-            var root = PresentationSource.FromVisual(v)?.RootVisual as Visual;
-            if (root == null) return 1.0;
-            var m = v.TransformToAncestor(root).Transform(new Point(0, 1)) - v.TransformToAncestor(root).Transform(new Point(0, 0));
-            return Math.Max(0.05, m.Length);
-        }
-        catch
-        {
-            return 1.0;
-        }
+            if (e.DraggingModule is { } d) e.MoveModuleToZone(d, zone);
+        });
+        b.HorizontalAlignment = HorizontalAlignment.Stretch;
+        MakeZoneDropTarget(b, e, zone);
+        return b;
     }
 
-    private static UIElement DetachedPlaceholder(BitchBoyEngine e, StudioModuleID m)
+    public static FrameworkElement DetachedPlaceholder(BitchBoyEngine e, StudioModuleID mod)
     {
-        var accent = e.Palette.Accent;
-        var body = V(8,
-            H(5, Icon(IconName(m), 10, accent), HeaderText(e, m.RawValue(), 8.5), Spacer(),
-                Box(T("POPPED OUT", 6.5, accent), accent.Op(0.22), 4, 5, 2)),
-            V(6,
-                Icon("macwindow.on.rectangle", 20, accent.Op(0.85)),
-                T("ACTIVE IN FLOATING WINDOW", 7.5, White).Align(HorizontalAlignment.Center),
-                H(6,
-                    IconTextBtn("arrow.down.left.square.fill", "DOCK BACK", 6.5, Black, accent, () => e.DockModuleBackFromWindow(m), 4, 8, 4),
-                    TextBtn("CENTER", 6.5, White, White.Op(0.12), () => { e.DockModuleBackFromWindow(m); e.ToggleSpotlightModule(m); }, 4, 8, 4))
-                    .Align(HorizontalAlignment.Center)));
-        return Box(body, Black.Op(0.45), 12, 10, 10, accent.Op(0.5));
+        var accent = e.CurrentTheme.AccentPrimary();
+        var header = Ui.H(6, Ui.Icon(mod.Icon(), 12, accent), Ui.TB(mod.RawValue(), 12, e.CurrentTheme.HeaderText()), Ui.Spacer(),
+            Ui.Box(Ui.TB("Popped Out", 12, accent), accent.WithOpacity(0.22), 4, null, 1, Ui.Pad(6, 2.5)));
+        var inner = Ui.V(6,
+            Ui.Icon("macwindow.on.rectangle", 22, accent.WithOpacity(0.85)),
+            Ui.TB("Active in Floating Window", 12, Colors.White),
+            Ui.H(6,
+                Ui.SmallBtn("Focus Window", () => e.PopOutModuleToWindow(mod), Pal.White(1, 0.12), Colors.White, "macwindow"),
+                Ui.SmallBtn("Dock Back Here", () => e.DockModuleBackFromWindow(mod), accent, Colors.White, "arrow.down.left.square.fill")));
+        var innerBox = Ui.Box(inner, Pal.White(0, 0.35), 8, null, 1, Ui.Pad(0, 12)).Stretch();
+        var content = Ui.VFill(8, header, innerBox);
+        return Ui.ZStack(Ui.Box(content, Pal.White(0, 0.42), 12, null, 1, Ui.Pad(10)), DashedOutline(accent.WithOpacity(0.65), 12, 1.2, 5, 4));
     }
 
-    // ------------------------------------------------------------------------
-    // Floating window body
-    // ------------------------------------------------------------------------
-    public static FrameworkElement FloatingBody(BitchBoyEngine e, StudioModuleID m)
+    public static System.Windows.Shapes.Rectangle DashedOutline(Color c, double radius, double width, double dash, double gap) => new()
     {
-        var accent = e.Palette.Accent;
-        var pinText = T("PIN", 7.5, White);
-        var pin = Btn(H(3, Icon("pin", 7.5, White), pinText), () => e.ToggleModuleWindowTopMost(m), White.Op(0.12), 4, 7, 3.5);
-        pin.Observe(e, () =>
-        {
-            var on = e.IsModuleWindowTopMost(m);
-            pinText.Text = on ? "PINNED" : "PIN";
-            pinText.Foreground = B(on ? Black : White);
-            pin.Background = B(on ? C(1.0, 0.35, 0.15) : White.Op(0.12));
-        }, nameof(BitchBoyEngine.PinnedModuleWindows), nameof(BitchBoyEngine.IsWindowAlwaysOnTop));
-        var header = new Border
-        {
-            Child = H(6, Icon(IconName(m), 11, accent), T($"FLOATING // {m.RawValue().ToUpperInvariant()}", 9, White), Spacer(), pin,
-                IconTextBtn("arrow.down.left.square.fill", "DOCK", 7.5, Black, accent, () => e.DockModuleBackFromWindow(m), 4, 7, 3.5)),
-            Padding = new Thickness(10, 6, 10, 6),
-            Background = B(Black.Op(0.6)),
-            BorderBrush = B(accent.Op(0.4)),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-        };
-        var dock = new DockPanel { Background = B(C(0.02, 0.05, 0.04)) };
-        DockPanel.SetDock(header, Dock.Top);
-        dock.Children.Add(header);
-        dock.Children.Add(Content(e, m, true));
-        return dock;
-    }
+        RadiusX = radius,
+        RadiusY = radius,
+        Stroke = c.Brush(),
+        StrokeThickness = width,
+        StrokeDashArray = new DoubleCollection { dash / width, gap / width },
+        IsHitTestVisible = false,
+    };
 }

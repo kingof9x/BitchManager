@@ -11,23 +11,20 @@
     <AssemblyName>BitchManager</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.0</Version>
+    <Version>3.0.0</Version>
     <Product>BitchManager</Product>
-    <Description>BitchBoy V1 hardware companion, lighting studio and MIDI/OSC/Macro router for Windows</Description>
+    <Description>BitchBoy V1 companion, lighting engine and MIDI/OSC show-control station for Windows</Description>
+    <NoWarn>$(NoWarn);CA1416;CS8618</NoWarn>
   </PropertyGroup>
 
-  <!-- The UI is built in C# (no XAML), so a plain WPF framework reference is all that is needed.
-       This also lets the project compile on non-Windows machines for CI type-checking. -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
-    <PackageReference Include="NAudio.Midi" Version="2.2.1" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\mascot.png" />
-    <Resource Include="Assets\logo.png" />
-    <Resource Include="Assets\badge.png" />
-    <Resource Include="Assets\app.ico" />
+    <EmbeddedResource Include="Assets\*.png;Assets\app.ico" LogicalName="Assets.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

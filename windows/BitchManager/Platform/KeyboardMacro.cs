@@ -1,127 +1,25 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace BitchManager.Platform;
 
 /// <summary>
-/// QWERTY macro and script actions. The Mac app drives System Events through osascript; on
-/// Windows keystrokes go through SendInput and the "AppleScript" action runs PowerShell.
-/// The Mac "cmd" modifier maps to Ctrl, which is what Mac shortcuts use on Windows.
+/// Sends keystrokes with SendInput (Windows stand-in for the Mac's CGEvent keystroke posting).
+/// The Mac "cmd" modifier maps to Ctrl on Windows, since that is where Mac shortcuts live on a PC.
 /// </summary>
 public static class KeyboardMacro
 {
-    private const ushort VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12;
-
-    private static readonly Dictionary<string, ushort> Named = new()
-    {
-        ["space"] = 0x20, ["return"] = 0x0D, ["enter"] = 0x0D, ["escape"] = 0x1B, ["esc"] = 0x1B,
-        ["tab"] = 0x09, ["delete"] = 0x08, ["up"] = 0x26, ["down"] = 0x28, ["left"] = 0x25, ["right"] = 0x27,
-        ["f1"] = 0x70, ["f2"] = 0x71, ["f3"] = 0x72, ["f4"] = 0x73, ["f5"] = 0x74, ["f6"] = 0x75,
-        ["f7"] = 0x76, ["f8"] = 0x77, ["f9"] = 0x78, ["f10"] = 0x79, ["f11"] = 0x7A, ["f12"] = 0x7B,
-    };
-
-    /// <summary>Fires one key (or types a short string) with the given modifiers held.</summary>
-    public static void Fire(string key, bool cmd, bool shift, bool alt, bool ctrl)
-    {
-        var k = key.Trim().ToLowerInvariant();
-        if (k.Length == 0) return;
-
-        var mods = new List<ushort>();
-        if (cmd || ctrl) mods.Add(VK_CONTROL);
-        if (shift) mods.Add(VK_SHIFT);
-        if (alt) mods.Add(VK_MENU);
-
-        var inputs = new List<INPUT>();
-        foreach (var m in mods) inputs.Add(Vk(m, false));
-
-        if (Named.TryGetValue(k, out var vk))
-        {
-            inputs.Add(Vk(vk, false));
-            inputs.Add(Vk(vk, true));
-        }
-        else if (mods.Count > 0 && k.Length == 1 && TryVkFor(k[0], out var charVk))
-        {
-            // Shortcuts like Ctrl+S need the virtual key, not a unicode character.
-            inputs.Add(Vk(charVk, false));
-            inputs.Add(Vk(charVk, true));
-        }
-        else
-        {
-            foreach (var ch in k)
-            {
-                inputs.Add(Unicode(ch, false));
-                inputs.Add(Unicode(ch, true));
-            }
-        }
-
-        for (var i = mods.Count - 1; i >= 0; i--) inputs.Add(Vk(mods[i], true));
-        try { SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>()); } catch { }
-    }
-
-    /// <summary>Runs the action's script text with PowerShell (the Windows stand-in for osascript).</summary>
-    public static void RunScript(string script)
-    {
-        if (string.IsNullOrWhiteSpace(script)) return;
-        try
-        {
-            var psi = new ProcessStartInfo("powershell.exe")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            psi.ArgumentList.Add("-NoProfile");
-            psi.ArgumentList.Add("-ExecutionPolicy");
-            psi.ArgumentList.Add("Bypass");
-            psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add(script);
-            Process.Start(psi);
-        }
-        catch { }
-    }
-
-    private static bool TryVkFor(char c, out ushort vk)
-    {
-        vk = 0;
-        try
-        {
-            var r = VkKeyScan(c);
-            if (r == -1) return false;
-            vk = (ushort)(r & 0xFF);
-            return true;
-        }
-        catch { return false; }
-    }
-
-    private static INPUT Vk(ushort vk, bool up) => new()
-    {
-        type = 1,
-        U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 0x0002u : 0u } },
-    };
-
-    private static INPUT Unicode(char c, bool up) => new()
-    {
-        type = 1,
-        U = new InputUnion { ki = new KEYBDINPUT { wScan = c, dwFlags = 0x0004u | (up ? 0x0002u : 0u) } },
-    };
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern short VkKeyScan(char ch);
-
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT
     {
         public uint type;
-        public InputUnion U;
+        public InputUnion u;
     }
 
     [StructLayout(LayoutKind.Explicit)]
     private struct InputUnion
     {
-        [FieldOffset(0)] public MOUSEINPUT mi;
         [FieldOffset(0)] public KEYBDINPUT ki;
+        [FieldOffset(0)] public MOUSEINPUT mi;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -138,5 +36,83 @@ public static class KeyboardMacro
         public ushort wVk, wScan;
         public uint dwFlags, time;
         public IntPtr dwExtraInfo;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    [DllImport("user32.dll")]
+    private static extern short VkKeyScan(char ch);
+
+    private const uint INPUT_KEYBOARD = 1;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const uint KEYEVENTF_UNICODE = 0x0004;
+    private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+
+    private const ushort VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B;
+
+    private static readonly Dictionary<string, ushort> Named = new()
+    {
+        ["tab"] = 0x09, ["space"] = 0x20, ["delete"] = 0x08, ["backspace"] = 0x08, ["enter"] = 0x0D, ["return"] = 0x0D,
+        ["escape"] = 0x1B, ["esc"] = 0x1B, ["left"] = 0x25, ["up"] = 0x26, ["right"] = 0x27, ["down"] = 0x28,
+        ["home"] = 0x24, ["end"] = 0x23, ["pageup"] = 0x21, ["pagedown"] = 0x22, ["insert"] = 0x2D, ["del"] = 0x2E,
+    };
+
+    private static readonly HashSet<ushort> Extended = new() { 0x25, 0x26, 0x27, 0x28, 0x24, 0x23, 0x21, 0x22, 0x2D, 0x2E };
+
+    private static INPUT Key(ushort vk, bool up) => new()
+    {
+        type = INPUT_KEYBOARD,
+        u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (Extended.Contains(vk) ? KEYEVENTF_EXTENDEDKEY : 0) } },
+    };
+
+    private static INPUT Unicode(char c, bool up) => new()
+    {
+        type = INPUT_KEYBOARD,
+        u = new InputUnion { ki = new KEYBDINPUT { wScan = c, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0) } },
+    };
+
+    /// <summary>Returns true when the key was recognised as a named / virtual key, false when sent as Unicode text.</summary>
+    public static bool Send(string key, bool cmd, bool shift, bool alt, bool ctrl, bool winKeyForCmd = false)
+    {
+        var clean = key.Trim().ToLowerInvariant();
+        if (clean.Length == 0) return false;
+        ushort? vk = null;
+        if (Named.TryGetValue(clean, out var named)) vk = named;
+        else if (clean.Length >= 2 && clean[0] == 'f' && int.TryParse(clean[1..], out var fn) && fn is >= 1 and <= 24) vk = (ushort)(0x70 + fn - 1);
+        else if (clean.Length == 1)
+        {
+            var scan = VkKeyScan(clean[0]);
+            if (scan != -1)
+            {
+                vk = (ushort)(scan & 0xFF);
+                if ((scan & 0x100) != 0) shift = true;
+            }
+        }
+
+        var mods = new List<ushort>();
+        if (cmd) mods.Add(winKeyForCmd ? VK_LWIN : VK_CONTROL);
+        if (ctrl && !(cmd && !winKeyForCmd)) mods.Add(VK_CONTROL);
+        if (shift) mods.Add(VK_SHIFT);
+        if (alt) mods.Add(VK_MENU);
+
+        var inputs = new List<INPUT>();
+        foreach (var m in mods) inputs.Add(Key(m, false));
+        if (vk is { } v)
+        {
+            inputs.Add(Key(v, false));
+            inputs.Add(Key(v, true));
+        }
+        else
+        {
+            foreach (var ch in key.Trim())
+            {
+                inputs.Add(Unicode(ch, false));
+                inputs.Add(Unicode(ch, true));
+            }
+        }
+        foreach (var m in Enumerable.Reverse(mods)) inputs.Add(Key(m, true));
+        try { SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>()); } catch { }
+        return vk != null;
     }
 }

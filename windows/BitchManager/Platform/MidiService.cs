@@ -2,298 +2,234 @@ using NAudio.Midi;
 
 namespace BitchManager.Platform;
 
+/// <summary>A MIDI output the router can send to (mirrors Swift MIDIOutputTarget).</summary>
+public sealed record MIDIOutputTarget(string Name, int DeviceIndex, bool IsHardwareBitchBoy);
+
 /// <summary>
-/// Windows MIDI I/O (WinMM via NAudio). Stands in for the CoreMIDI client in the Mac app.
-///
-/// Differences from macOS: Windows has no built-in way for an app to publish its own virtual
-/// ports, so "BitchBoy Virtual Out" / "BitchBoy Virtual In" are loopback ports the user creates
-/// (loopMIDI, or Windows MIDI Services loopback endpoints). When a port with that name exists we
-/// use it exactly like the Mac virtual endpoints.
+/// Windows MIDI layer over WinMM (NAudio). It replaces the Mac app's CoreMIDI client.
+/// macOS lets the app publish its own virtual ports; Windows can't, so the virtual bus uses two loopMIDI
+/// ports named "BitchBoy Virtual Out" (we send, DAWs listen) and "BitchBoy Virtual In" (DAWs send, we listen).
+/// All callbacks arrive on a MIDI driver thread; the engine marshals them to the UI thread.
 /// </summary>
 public sealed class MidiService : IDisposable
 {
     public const string VirtualOutName = "BitchBoy Virtual Out";
     public const string VirtualInName = "BitchBoy Virtual In";
 
-    public sealed record Port(int Index, string Name);
+    /// <summary>Short message from a hardware or external input: (source name, status, data1, data2).</summary>
+    public event Action<string, byte, byte, byte>? ShortMessage;
+    /// <summary>Complete SysEx message (F0 … F7) from any connected input.</summary>
+    public event Action<string, byte[]>? SysEx;
+    /// <summary>Short message that arrived on the "BitchBoy Virtual In" port.</summary>
+    public event Action<byte, byte, byte>? VirtualInMessage;
+    public event Action<byte[]>? VirtualInSysEx;
 
-    private MidiIn? _hwIn;
-    private MidiOut? _hwOut;
-    private MidiIn? _virtualIn;
-    private MidiOut? _virtualOut;
-    private readonly Dictionary<string, MidiOut> _targetOuts = new();
+    private readonly Dictionary<string, MidiIn> _openInputs = new();
+    private readonly Dictionary<string, MidiOut> _openOutputs = new();
     private readonly object _lock = new();
+    private readonly Dictionary<string, DateTime> _failedOutputs = new();
 
-    public string? HardwareInName { get; private set; }
-    public string? HardwareOutName { get; private set; }
-    public string? VirtualInPortName { get; private set; }
-    public string? VirtualOutPortName { get; private set; }
-
-    /// <summary>Short message from the physical BitchBoy (raised on the MIDI driver thread).</summary>
-    public event Action<byte, byte, byte>? HardwareMessage;
-    public event Action<byte[]>? HardwareSysEx;
-    /// <summary>Short message arriving on "BitchBoy Virtual In" from a DAW / QLab.</summary>
-    public event Action<byte, byte, byte>? ExternalMessage;
-    public event Action<byte[]>? ExternalSysEx;
-    public event Action<string>? Error;
-
-    public static List<Port> Inputs()
+    public static List<string> InputNames()
     {
-        var list = new List<Port>();
-        try
+        var list = new List<string>();
+        for (var i = 0; i < MidiIn.NumberOfDevices; i++)
         {
-            for (var i = 0; i < MidiIn.NumberOfDevices; i++) list.Add(new Port(i, MidiIn.DeviceInfo(i).ProductName));
+            try { list.Add(MidiIn.DeviceInfo(i).ProductName); } catch { }
         }
-        catch { /* enumeration can fail transiently while devices are being plugged in */ }
-        return Uniquify(list);
+        return list;
     }
 
-    public static List<Port> Outputs()
+    public static List<string> OutputNames()
     {
-        var list = new List<Port>();
-        try
+        var list = new List<string>();
+        for (var i = 0; i < MidiOut.NumberOfDevices; i++)
         {
-            for (var i = 0; i < MidiOut.NumberOfDevices; i++) list.Add(new Port(i, MidiOut.DeviceInfo(i).ProductName));
+            try { list.Add(MidiOut.DeviceInfo(i).ProductName); } catch { }
         }
-        catch { }
-        return Uniquify(list);
+        return list;
     }
 
-    private static List<Port> Uniquify(List<Port> ports)
+    public static bool IsVirtualName(string n)
     {
-        var seen = new Dictionary<string, int>();
-        var result = new List<Port>(ports.Count);
-        foreach (var p in ports)
+        var l = n.ToLowerInvariant();
+        return l.Contains("bitchboy virtual out") || l.Contains("bitchboy virtual in");
+    }
+
+    public static bool IsVirtualOut(string n) => n.ToLowerInvariant().Contains("bitchboy virtual out");
+    public static bool IsVirtualIn(string n) => n.ToLowerInvariant().Contains("bitchboy virtual in");
+
+    public bool IsInputOpen(string name)
+    {
+        lock (_lock) return _openInputs.ContainsKey(name);
+    }
+
+    /// <summary>Opens exactly the named inputs and closes the rest. Returns names that failed to open (busy in another app).</summary>
+    public List<string> SyncInputs(ICollection<string> wanted)
+    {
+        var failed = new List<string>();
+        lock (_lock)
         {
-            seen[p.Name] = seen.TryGetValue(p.Name, out var n) ? n + 1 : 1;
-            result.Add(seen[p.Name] == 1 ? p : p with { Name = $"{p.Name} ({seen[p.Name]})" });
+            foreach (var name in _openInputs.Keys.ToList())
+            {
+                if (wanted.Contains(name)) continue;
+                CloseInput(name);
+            }
+            var names = InputNames();
+            for (var i = 0; i < names.Count; i++)
+            {
+                var name = names[i];
+                if (!wanted.Contains(name) || _openInputs.ContainsKey(name)) continue;
+                MidiIn? input = null;
+                try
+                {
+                    input = new MidiIn(i);
+                    var captured = name;
+                    var isVirtualIn = IsVirtualIn(name);
+                    input.MessageReceived += (_, e) => OnShort(captured, isVirtualIn, e.RawMessage);
+                    input.SysexMessageReceived += (_, e) =>
+                    {
+                        if (isVirtualIn) VirtualInSysEx?.Invoke(e.SysexBytes);
+                        else SysEx?.Invoke(captured, e.SysexBytes);
+                    };
+                    input.ErrorReceived += (_, _) => { };
+                    input.CreateSysexBuffers(1024, 4);
+                    input.Start();
+                    _openInputs[name] = input;
+                }
+                catch
+                {
+                    // Close a handle that opened but failed to start, or the device stays held by us and every retry fails.
+                    if (input != null)
+                    {
+                        try { input.Dispose(); } catch { }
+                    }
+                    failed.Add(name);
+                }
+            }
         }
-        return result;
+        return failed;
     }
 
-    public static bool IsVirtualOut(string name) => name.Contains("bitchboy virtual out", StringComparison.OrdinalIgnoreCase);
-    public static bool IsVirtualIn(string name) => name.Contains("bitchboy virtual in", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Same matching rules as the Mac app: only the physical BitchBoy, never a DAW or virtual bus.</summary>
-    public static bool IsRealBitchBoy(string name)
+    private void OnShort(string source, bool isVirtualIn, int raw)
     {
-        var n = name.ToLowerInvariant();
-        string[] excluded =
-        [
-            "bitchboy virtual out", "bitchboy virtual in", "virtual out", "virtual in", "bitchmanager", "simulated",
-            "qlab", "iac", "network", "session", "ableton", "logic", "mainstage", "pro tools", "reaper", "bitwig",
-            "fl studio", "cubase", "garageband", "traktor", "serato", "rekordbox", "resolume", "loopmidi", "loopback",
-        ];
-        if (excluded.Any(n.Contains)) return false;
-        return n.Contains("bitchboy") || n.Contains("bitch boy") || n.Contains("block system");
+        var status = (byte)(raw & 0xFF);
+        var d1 = (byte)((raw >> 8) & 0x7F);
+        var d2 = (byte)((raw >> 16) & 0x7F);
+        if (status < 0x80 || status >= 0xF0) return;
+        if (isVirtualIn) VirtualInMessage?.Invoke(status, d1, d2);
+        else ShortMessage?.Invoke(source, status, d1, d2);
     }
 
-    /// <summary>Opens or closes the hardware ports to match what is plugged in. Returns true if connected.</summary>
-    public bool SyncHardware(Port? input, Port? output)
+    private void CloseInput(string name)
+    {
+        if (!_openInputs.Remove(name, out var input)) return;
+        try { input.Stop(); } catch { }
+        try { input.Dispose(); } catch { }
+    }
+
+    private MidiOut? Output(string name)
     {
         lock (_lock)
         {
-            if (input?.Name != HardwareInName)
+            if (_openOutputs.TryGetValue(name, out var o)) return o;
+            // An output another app holds (WinMM ports are single-client) fails to open; don't re-enumerate and
+            // throw on every LED frame, retry at most every 2 s.
+            if (_failedOutputs.TryGetValue(name, out var failedAt) && (DateTime.UtcNow - failedAt).TotalSeconds < 2) return null;
+            var names = OutputNames();
+            var idx = names.IndexOf(name);
+            if (idx < 0) return null;
+            try
             {
-                CloseIn(ref _hwIn);
-                HardwareInName = null;
-                if (input != null && TryOpenIn(input, out var mi, isHardware: true))
-                {
-                    _hwIn = mi;
-                    HardwareInName = input.Name;
-                }
+                o = new MidiOut(idx);
+                _openOutputs[name] = o;
+                _failedOutputs.Remove(name);
+                return o;
             }
-            if (output?.Name != HardwareOutName)
+            catch
             {
-                CloseOut(ref _hwOut);
-                HardwareOutName = null;
-                if (output != null && TryOpenOut(output, out var mo))
-                {
-                    _hwOut = mo;
-                    HardwareOutName = output.Name;
-                }
+                _failedOutputs[name] = DateTime.UtcNow;
+                return null;
             }
-            return _hwIn != null || _hwOut != null;
         }
     }
 
-    public void SyncVirtualPorts(Port? virtualIn, Port? virtualOut)
+    /// <summary>Closes outputs that are no longer present or wanted.</summary>
+    public void SyncOutputs(ICollection<string> keep)
     {
         lock (_lock)
         {
-            if (virtualIn?.Name != VirtualInPortName)
+            foreach (var name in _openOutputs.Keys.ToList())
             {
-                CloseIn(ref _virtualIn);
-                VirtualInPortName = null;
-                if (virtualIn != null && TryOpenIn(virtualIn, out var mi, isHardware: false))
+                if (keep.Contains(name)) continue;
+                if (_openOutputs.Remove(name, out var o))
                 {
-                    _virtualIn = mi;
-                    VirtualInPortName = virtualIn.Name;
-                }
-            }
-            if (virtualOut?.Name != VirtualOutPortName)
-            {
-                CloseOut(ref _virtualOut);
-                VirtualOutPortName = null;
-                if (virtualOut != null && TryOpenOut(virtualOut, out var mo))
-                {
-                    _virtualOut = mo;
-                    VirtualOutPortName = virtualOut.Name;
+                    try { o.Dispose(); } catch { }
                 }
             }
         }
     }
 
-    /// <summary>Closes cached router outputs whose devices are gone.</summary>
-    public void PruneTargets(IEnumerable<string> liveNames)
+    public bool Send(string outputName, byte[] data)
     {
-        lock (_lock)
-        {
-            var live = new HashSet<string>(liveNames);
-            foreach (var name in _targetOuts.Keys.Where(k => !live.Contains(k)).ToList())
-            {
-                try { _targetOuts[name].Dispose(); } catch { }
-                _targetOuts.Remove(name);
-            }
-        }
-    }
-
-    private bool TryOpenIn(Port port, out MidiIn midiIn, bool isHardware)
-    {
-        midiIn = null!;
+        if (data.Length == 0) return false;
+        var o = Output(outputName);
+        if (o == null) return false;
         try
         {
-            var mi = new MidiIn(port.Index);
-            if (isHardware)
+            if (data[0] == 0xF0)
             {
-                mi.MessageReceived += (_, e) => Dispatch(e.RawMessage, HardwareMessage);
-                mi.SysexMessageReceived += (_, e) => HardwareSysEx?.Invoke(e.SysexBytes);
+                o.SendBuffer(data);
             }
             else
             {
-                mi.MessageReceived += (_, e) => Dispatch(e.RawMessage, ExternalMessage);
-                mi.SysexMessageReceived += (_, e) => ExternalSysEx?.Invoke(e.SysexBytes);
+                for (var i = 0; i < data.Length; i += 3)
+                {
+                    var s = data[i];
+                    var d1 = i + 1 < data.Length ? data[i + 1] : (byte)0;
+                    var d2 = i + 2 < data.Length ? data[i + 2] : (byte)0;
+                    o.Send(s | (d1 << 8) | (d2 << 16));
+                }
             }
-            mi.CreateSysexBuffers(1024, 8);
-            mi.Start();
-            midiIn = mi;
             return true;
         }
-        catch (Exception ex)
+        catch
         {
-            Error?.Invoke($"Could not open MIDI input '{port.Name}': {ex.Message}");
+            lock (_lock)
+            {
+                if (_openOutputs.Remove(outputName, out var dead))
+                {
+                    try { dead.Dispose(); } catch { }
+                }
+            }
             return false;
         }
     }
 
-    private static void Dispatch(int raw, Action<byte, byte, byte>? handler)
+    public void SendBatch(string outputName, IEnumerable<(byte Note, byte Velocity)> notes)
     {
-        var status = (byte)(raw & 0xFF);
-        if (status < 0x80 || status >= 0xF0) return;
-        handler?.Invoke(status, (byte)((raw >> 8) & 0x7F), (byte)((raw >> 16) & 0x7F));
-    }
-
-    private bool TryOpenOut(Port port, out MidiOut midiOut)
-    {
-        midiOut = null!;
+        var o = Output(outputName);
+        if (o == null) return;
         try
         {
-            midiOut = new MidiOut(port.Index);
-            return true;
+            foreach (var (note, vel) in notes)
+            {
+                var msg = vel == 0 ? 0x80 | (note << 8) : 0x90 | (note << 8) | (vel << 16);
+                o.Send(msg);
+            }
         }
-        catch (Exception ex)
-        {
-            Error?.Invoke($"Could not open MIDI output '{port.Name}': {ex.Message}");
-            return false;
-        }
-    }
-
-    private static void CloseIn(ref MidiIn? mi)
-    {
-        if (mi == null) return;
-        try { mi.Stop(); mi.Dispose(); } catch { }
-        mi = null;
-    }
-
-    private static void CloseOut(ref MidiOut? mo)
-    {
-        if (mo == null) return;
-        try { mo.Dispose(); } catch { }
-        mo = null;
-    }
-
-    private static int Pack(byte status, byte d1, byte d2) => status | (d1 << 8) | (d2 << 16);
-
-    public bool HardwareOutOpen => _hwOut != null;
-    public bool VirtualOutOpen => _virtualOut != null;
-
-    public void SendToHardware(byte status, byte d1, byte d2)
-    {
-        var mo = _hwOut;
-        if (mo == null) return;
-        try { mo.Send(Pack(status, d1, d2)); } catch { }
-    }
-
-    public void SendSysExToHardware(byte[] bytes)
-    {
-        var mo = _hwOut;
-        if (mo == null) return;
-        try { mo.SendBuffer(bytes); } catch { }
-    }
-
-    public void SendToVirtualOut(byte status, byte d1, byte d2)
-    {
-        var mo = _virtualOut;
-        if (mo == null) return;
-        try { mo.Send(Pack(status, d1, d2)); } catch { }
-    }
-
-    public void SendSysExToVirtualOut(byte[] bytes)
-    {
-        var mo = _virtualOut;
-        if (mo == null) return;
-        try { mo.SendBuffer(bytes); } catch { }
-    }
-
-    private MidiOut? TargetOut(Port port)
-    {
-        lock (_lock)
-        {
-            if (_targetOuts.TryGetValue(port.Name, out var existing)) return existing;
-            if (!TryOpenOut(port, out var mo)) return null;
-            _targetOuts[port.Name] = mo;
-            return mo;
-        }
-    }
-
-    public void SendToTarget(Port port, byte status, byte d1, byte d2)
-    {
-        if (port.Name == HardwareOutName) { SendToHardware(status, d1, d2); return; }
-        if (port.Name == VirtualOutPortName) { SendToVirtualOut(status, d1, d2); return; }
-        var mo = TargetOut(port);
-        if (mo == null) return;
-        try { mo.Send(Pack(status, d1, d2)); } catch { }
-    }
-
-    public void SendSysExToTarget(Port port, byte[] bytes)
-    {
-        if (port.Name == HardwareOutName) { SendSysExToHardware(bytes); return; }
-        if (port.Name == VirtualOutPortName) { SendSysExToVirtualOut(bytes); return; }
-        var mo = TargetOut(port);
-        if (mo == null) return;
-        try { mo.SendBuffer(bytes); } catch { }
+        catch { }
     }
 
     public void Dispose()
     {
         lock (_lock)
         {
-            CloseIn(ref _hwIn);
-            CloseOut(ref _hwOut);
-            CloseIn(ref _virtualIn);
-            CloseOut(ref _virtualOut);
-            foreach (var mo in _targetOuts.Values) { try { mo.Dispose(); } catch { } }
-            _targetOuts.Clear();
+            foreach (var n in _openInputs.Keys.ToList()) CloseInput(n);
+            foreach (var o in _openOutputs.Values)
+            {
+                try { o.Dispose(); } catch { }
+            }
+            _openOutputs.Clear();
         }
     }
 }
